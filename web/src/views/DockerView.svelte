@@ -231,11 +231,24 @@
   async function runPruneNow() {
     pruning = true;
     try {
+      await api.put('/docker/maintenance', {
+        enabled: policy.enabled,
+        schedule_hour: Number(policy.schedule_hour),
+        prune_dangling_images: policy.prune_dangling_images,
+        prune_all_unused_images: policy.prune_all_unused_images,
+        prune_stopped_containers: policy.prune_stopped_containers,
+        prune_build_cache: policy.prune_build_cache,
+        prune_unused_volumes: policy.prune_unused_volumes,
+        older_than_hours: Number(policy.older_than_hours),
+      });
       const res = await api.post<{ job_id?: string | null; policy?: DockerMaintenancePolicy }>('/docker/prune');
       if (res.policy) {
         policy = res.policy;
       }
       notifyJob(i18n.t.docker.pruneStarted, res.job_id);
+      setTimeout(() => {
+        loadStorage();
+      }, 2000);
     } catch (err) {
       toast.error(formatApiError(err));
     } finally {

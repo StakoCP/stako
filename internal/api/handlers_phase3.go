@@ -1231,8 +1231,11 @@ func (s *Server) handlePruneDocker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pol := s.loadDockerMaintenancePolicy(r.Context())
+	args := pol.toPruneArgs()
+	// Manual "Clean Now" cleans immediately without waiting for older_than_hours
+	args["until"] = ""
 	var jobID *string
-	if j, err := s.jobs.Enqueue(r.Context(), "docker.prune", ac.User.ID, pol.toPruneArgs()); err == nil {
+	if j, err := s.jobs.Enqueue(r.Context(), "docker.prune", ac.User.ID, args); err == nil {
 		jobID = &j.ID
 		pol.LastRunAt = time.Now().UTC().Format(time.RFC3339)
 		pol.LastResult = "manual job " + j.ID
