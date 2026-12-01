@@ -2330,16 +2330,22 @@ func detectPublicIP(endpoint string) string {
 
 func ensureDocrootPermissions(username, docroot string) {
 	homeDir := "/home/" + username
-	_ = exec.Command("chown", username+":www-data", homeDir).Run()
+	if exec.Command("chown", username+":www-data", homeDir).Run() != nil {
+		_ = exec.Command("chown", ":www-data", homeDir).Run()
+	}
 	_ = os.Chmod(homeDir, 0o710)
 
 	clean := filepath.Clean(docroot)
 	for cur := clean; cur != homeDir && strings.HasPrefix(cur, homeDir+"/"); cur = filepath.Dir(cur) {
-		_ = exec.Command("chown", username+":www-data", cur).Run()
+		if exec.Command("chown", username+":www-data", cur).Run() != nil {
+			_ = exec.Command("chown", ":www-data", cur).Run()
+		}
 		_ = os.Chmod(cur, 0o750)
 	}
-	_ = exec.Command("chown", "-R", username+":www-data", clean).Run()
-	_ = os.Chmod(clean, 0o2750)
+	if exec.Command("chown", "-R", username+":www-data", clean).Run() != nil {
+		_ = exec.Command("chown", "-R", ":www-data", clean).Run()
+	}
+	_ = os.Chmod(clean, 0o750|os.ModeSetgid)
 }
 
 func isValidPHPVersion(v string) bool {
