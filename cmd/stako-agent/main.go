@@ -1099,7 +1099,21 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			resp.Error = err.Error()
 			return resp
 		}
-		return runExec(resp, false, logger, "nft", "-f", "/etc/nftables.d/stako.nft")
+		if confBytes, err := os.ReadFile("/etc/nftables.conf"); err == nil {
+			if !strings.Contains(string(confBytes), "/etc/nftables.d/*.nft") {
+				updated := strings.TrimRight(string(confBytes), "\n") + "\ninclude \"/etc/nftables.d/*.nft\"\n"
+				_ = os.WriteFile("/etc/nftables.conf", []byte(updated), 0o644)
+			}
+		}
+		if r := runExec(resp, false, logger, "nft", "-c", "-f", "/etc/nftables.d/stako.nft"); !r.OK {
+			return r
+		}
+		_ = exec.Command("nft", "flush", "table", "inet", "stako").Run()
+		r := runExec(resp, false, logger, "nft", "-f", "/etc/nftables.d/stako.nft")
+		if r.OK {
+			_ = exec.Command("systemctl", "restart", "nftables").Run()
+		}
+		return r
 
 	case agentproto.CmdFirewallBans:
 		if dryRun {
