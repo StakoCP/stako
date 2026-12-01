@@ -16,8 +16,15 @@
   let mobileOpen = $state(false);
   let exitingImpersonation = $state(false);
   let pluginPages = $state<PluginPageNav[]>([]);
+  let appVersion = $state('');
 
   onMount(async () => {
+    try {
+      const h = await api.get<{ version?: string }>('/health', { skipAuthRedirect: true, skipReauth: true });
+      if (h?.version) appVersion = h.version;
+    } catch {
+      // ignore
+    }
     if (!auth.user) return;
     try {
       const res = await api.get<{ items: PluginPageNav[] }>('/plugins/pages');
@@ -332,6 +339,9 @@
     <div class="sidebar-brand">
       <span class="brand-mark">S</span>
       <span>{i18n.t.appName}</span>
+      {#if appVersion}
+        <span class="badge mono">v{appVersion}</span>
+      {/if}
     </div>
     <nav class="sidebar-nav">
       {#each visibleGroups as group (group.id)}
