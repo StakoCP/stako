@@ -326,8 +326,50 @@ func (s *Server) handleCreateFTP(w http.ResponseWriter, r *http.Request) {
 	}); err == nil {
 		jobID = &j.ID
 	}
+	if f.Protocol == "ftps" {
+		s.ensureFTPFW(r.Context(), ac.User.ID)
+	}
 	s.audit(r, ac.User, "ftp.create", "ftp", f.ID, "success", map[string]any{"username": f.Username})
 	WriteJSON(w, http.StatusCreated, map[string]any{"ftp": f, "job_id": jobID})
+}
+
+func (s *Server) ensureFTPFW(ctx context.Context, actorID string) {
+	rules, err := s.store.ListFirewallRules(ctx)
+	if err != nil {
+		return
+	}
+	has21, hasPasv := false, false
+	for _, r := range rules {
+		if r.Action == "allow" && (r.Protocol == "tcp" || r.Protocol == "any") {
+			if r.Port == "21" {
+				has21 = true
+			}
+			if r.Port == "30000-30500" {
+				hasPasv = true
+			}
+		}
+	}
+	changed := false
+	if !has21 {
+		id, _ := crypto.RandomID("fw")
+		if s.store.CreateFirewallRule(ctx, &store.FirewallRule{
+			ID: id, Action: "allow", Protocol: "tcp", Port: "21", SourceCIDR: "0.0.0.0/0", Comment: "FTP/FTPS",
+		}) == nil {
+			changed = true
+		}
+	}
+	if !hasPasv {
+		id, _ := crypto.RandomID("fw")
+		if s.store.CreateFirewallRule(ctx, &store.FirewallRule{
+			ID: id, Action: "allow", Protocol: "tcp", Port: "30000-30500", SourceCIDR: "0.0.0.0/0", Comment: "FTP Passive",
+		}) == nil {
+			changed = true
+		}
+	}
+	if changed {
+		updated, _ := s.store.ListFirewallRules(ctx)
+		_, _ = s.jobs.Enqueue(ctx, "firewall.apply", actorID, map[string]any{"ruleset": s.renderNftables(ctx, updated)})
+	}
 }
 
 func (s *Server) handleUpdateFTP(w http.ResponseWriter, r *http.Request) {

@@ -79,6 +79,8 @@ func (s *Store) seedDefaultFirewall() error {
 		{ID: "fw_http", Action: "allow", Protocol: "tcp", Port: "80", SourceCIDR: "0.0.0.0/0", Comment: "HTTP", CreatedAt: now},
 		{ID: "fw_https", Action: "allow", Protocol: "tcp", Port: "443", SourceCIDR: "0.0.0.0/0", Comment: "HTTPS", CreatedAt: now},
 		{ID: "fw_panel", Action: "allow", Protocol: "tcp", Port: "8083", SourceCIDR: "0.0.0.0/0", Comment: "Stako Panel", CreatedAt: now},
+		{ID: "fw_ftp", Action: "allow", Protocol: "tcp", Port: "21", SourceCIDR: "0.0.0.0/0", Comment: "FTP/FTPS", CreatedAt: now},
+		{ID: "fw_ftp_pasv", Action: "allow", Protocol: "tcp", Port: "30000-30500", SourceCIDR: "0.0.0.0/0", Comment: "FTP Passive", CreatedAt: now},
 	}
 	for _, r := range rules {
 		if err := s.CreateFirewallRule(context.Background(), &r); err != nil {

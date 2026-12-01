@@ -86,6 +86,9 @@ func main() {
 		if _, err := os.Stat("/etc/postfix"); err == nil {
 			ensureRoundcubeInstalled(logger)
 		}
+		if _, err := os.Stat("/etc/proftpd"); err == nil {
+			ensureProFTPDConfig(logger)
+		}
 		if st, err := os.Stat("/etc/nginx/conf.d"); err == nil && st.IsDir() {
 			changed := ensureNginxCloudflareRealIP()
 			if ensureDBAdminToolsNginx() {
@@ -960,6 +963,8 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			conf := fmt.Sprintf("Match User %s\n\tChrootDirectory %s\n\tForceCommand internal-sftp\n\tAllowTcpForwarding no\n\tX11Forwarding no\n", username, homeDir)
 			_ = os.WriteFile("/etc/ssh/sshd_config.d/stako-sftp-"+username+".conf", []byte(conf), 0o644)
 			_ = exec.Command("systemctl", "reload", "sshd").Run()
+		} else if protocol == "ftps" {
+			ensureProFTPDConfig(logger)
 		}
 		resp.OK = true
 		return resp
@@ -993,6 +998,8 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			conf := fmt.Sprintf("Match User %s\n\tChrootDirectory %s\n\tForceCommand internal-sftp\n\tAllowTcpForwarding no\n\tX11Forwarding no\n", username, homeDir)
 			_ = os.WriteFile("/etc/ssh/sshd_config.d/stako-sftp-"+username+".conf", []byte(conf), 0o644)
 			_ = exec.Command("systemctl", "reload", "sshd").Run()
+		} else if protocol == "ftps" {
+			ensureProFTPDConfig(logger)
 		}
 		resp.OK = true
 		return resp
@@ -2628,6 +2635,30 @@ func ensureApacheCloudflareRealIP() {
 		_ = os.WriteFile(p, []byte(cloudflareRealIPApache), 0o644)
 		_ = exec.Command("a2enconf", "cloudflare-realip").Run()
 	}
+}
+
+func ensureProFTPDConfig(logger *slog.Logger) {
+	const confDir = "/etc/proftpd/conf.d"
+	if _, err := os.Stat("/etc/proftpd"); err != nil {
+		return
+	}
+	_ = os.MkdirAll(confDir, 0o755)
+	cfg := "# Managed by Stako Panel\nDefaultRoot ~\nRequireValidShell off\nPassivePorts 30000 30500\n"
+	if _, err := os.Stat("/etc/ssl/certs/ssl-cert-snakeoil.pem"); err == nil {
+		if _, err := os.Stat("/etc/ssl/private/ssl-cert-snakeoil.key"); err == nil {
+			cfg += "<IfModule mod_tls.c>\n  TLSEngine on\n  TLSLog /var/log/proftpd/tls.log\n  TLSProtocol TLSv1.2 TLSv1.3\n  TLSRSACertificateFile /etc/ssl/certs/ssl-cert-snakeoil.pem\n  TLSRSACertificateKeyFile /etc/ssl/private/ssl-cert-snakeoil.key\n  TLSOptions NoCertRequest EnableDiags\n  TLSRequired off\n</IfModule>\n"
+		}
+	}
+	p := filepath.Join(confDir, "stako.conf")
+	if b, err := os.ReadFile(p); err == nil && string(b) == cfg {
+		return
+	}
+	if err := os.WriteFile(p, []byte(cfg), 0o644); err != nil {
+		logger.Warn("write proftpd config failed", "err", err)
+		return
+	}
+	_ = exec.Command("systemctl", "enable", "--now", "proftpd").Run()
+	_ = exec.Command("systemctl", "reload-or-restart", "proftpd").Run()
 }
 
 func ensureDBAdminToolsNginx() bool {
