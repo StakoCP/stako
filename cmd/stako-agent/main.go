@@ -1200,7 +1200,7 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 				return resp
 			}
 			dfPath := filepath.Join(localPath, dockerfile)
-			if r := runDockerUser(resp, false, logger, username, "build", "-t", image, "-f", dfPath, localPath); !r.OK {
+			if r := runDockerUser(resp, false, logger, username, "build", "--network=host", "-t", image, "-f", dfPath, localPath); !r.OK {
 				return r
 			}
 			_ = runDockerUser(agentproto.Response{}, false, logger, username, "rm", "-f", name)
@@ -1227,7 +1227,7 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 				}
 			}
 			dfPath := filepath.Join(buildDir, dockerfile)
-			if r := runDockerUser(resp, false, logger, username, "build", "-t", image, "-f", dfPath, buildDir); !r.OK {
+			if r := runDockerUser(resp, false, logger, username, "build", "--network=host", "-t", image, "-f", dfPath, buildDir); !r.OK {
 				return r
 			}
 			_ = runDockerUser(agentproto.Response{}, false, logger, username, "rm", "-f", name)
