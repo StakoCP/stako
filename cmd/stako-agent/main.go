@@ -2340,7 +2340,7 @@ func ensureDocrootPermissions(username, docroot string) {
 		if exec.Command("chown", username+":www-data", cur).Run() != nil {
 			_ = exec.Command("chown", ":www-data", cur).Run()
 		}
-		_ = os.Chmod(cur, 0o750)
+		_ = os.Chmod(cur, 0o750|os.ModeSetgid)
 	}
 	if exec.Command("chown", "-R", username+":www-data", clean).Run() != nil {
 		_ = exec.Command("chown", "-R", ":www-data", clean).Run()
