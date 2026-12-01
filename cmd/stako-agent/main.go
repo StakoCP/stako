@@ -160,6 +160,7 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 	case agentproto.CmdUserCreate:
 		username, _ := req.Args["username"].(string)
 		shell, _ := req.Args["shell"].(string)
+		password, _ := req.Args["password"].(string)
 		if err := agentproto.ValidateLinuxUsername(username); err != nil {
 			resp.Error = err.Error()
 			return resp
@@ -172,8 +173,36 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			homeDir := "/home/" + username
 			_ = exec.Command("chown", username+":www-data", homeDir).Run()
 			_ = os.Chmod(homeDir, 0o710)
+			if password != "" {
+				cmd := exec.Command("chpasswd")
+				cmd.Stdin = strings.NewReader(username + ":" + password + "\n")
+				_ = cmd.Run()
+			}
 		}
 		return r
+
+	case agentproto.CmdUserSetPassword:
+		username, _ := req.Args["username"].(string)
+		password, _ := req.Args["password"].(string)
+		if err := agentproto.ValidateLinuxUsername(username); err != nil {
+			resp.Error = err.Error()
+			return resp
+		}
+		if password == "" {
+			resp.Error = "password is required"
+			return resp
+		}
+		if dryRun {
+			return runExec(resp, true, logger, "chpasswd", username)
+		}
+		cmd := exec.Command("chpasswd")
+		cmd.Stdin = strings.NewReader(username + ":" + password + "\n")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			resp.Error = fmt.Sprintf("chpasswd: %v: %s", err, strings.TrimSpace(string(out)))
+			return resp
+		}
+		resp.OK = true
+		return resp
 
 	case agentproto.CmdUserDelete:
 		username, _ := req.Args["username"].(string)
@@ -2642,11 +2671,32 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 	if _, err := os.Stat("/etc/proftpd"); err != nil {
 		return
 	}
+	// Ensure mod_tls is enabled in /etc/proftpd/modules.conf if commented out
+	if modBytes, err := os.ReadFile("/etc/proftpd/modules.conf"); err == nil {
+		modStr := string(modBytes)
+		if strings.Contains(modStr, "#LoadModule mod_tls.c") {
+			modStr = strings.ReplaceAll(modStr, "#LoadModule mod_tls.c", "LoadModule mod_tls.c")
+			_ = os.WriteFile("/etc/proftpd/modules.conf", []byte(modStr), 0o644)
+		}
+	}
+	certFile := "/etc/ssl/certs/ssl-cert-snakeoil.pem"
+	keyFile := "/etc/ssl/private/ssl-cert-snakeoil.key"
+	if _, err := os.Stat(certFile); err != nil {
+		certFile = "/etc/proftpd/ssl/stako-ftps.crt"
+		keyFile = "/etc/proftpd/ssl/stako-ftps.key"
+		if _, err := os.Stat(certFile); os.IsNotExist(err) {
+			_ = os.MkdirAll("/etc/proftpd/ssl", 0o750)
+			_ = exec.Command("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+				"-keyout", keyFile, "-out", certFile, "-days", "3650",
+				"-subj", "/CN=stako-ftps").Run()
+			_ = os.Chmod(keyFile, 0o600)
+		}
+	}
 	_ = os.MkdirAll(confDir, 0o755)
 	cfg := "# Managed by Stako Panel\nDefaultRoot ~\nRequireValidShell off\nPassivePorts 30000 30500\n"
-	if _, err := os.Stat("/etc/ssl/certs/ssl-cert-snakeoil.pem"); err == nil {
-		if _, err := os.Stat("/etc/ssl/private/ssl-cert-snakeoil.key"); err == nil {
-			cfg += "<IfModule mod_tls.c>\n  TLSEngine on\n  TLSLog /var/log/proftpd/tls.log\n  TLSProtocol TLSv1.2 TLSv1.3\n  TLSRSACertificateFile /etc/ssl/certs/ssl-cert-snakeoil.pem\n  TLSRSACertificateKeyFile /etc/ssl/private/ssl-cert-snakeoil.key\n  TLSOptions NoCertRequest EnableDiags\n  TLSRequired off\n</IfModule>\n"
+	if _, err := os.Stat(certFile); err == nil {
+		if _, err := os.Stat(keyFile); err == nil {
+			cfg += fmt.Sprintf("<IfModule mod_tls.c>\n  TLSEngine on\n  TLSLog /var/log/proftpd/tls.log\n  TLSProtocol TLSv1.2 TLSv1.3\n  TLSRSACertificateFile %s\n  TLSRSACertificateKeyFile %s\n  TLSOptions NoCertRequest EnableDiags\n  TLSRequired off\n</IfModule>\n", certFile, keyFile)
 		}
 	}
 	p := filepath.Join(confDir, "stako.conf")

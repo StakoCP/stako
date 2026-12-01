@@ -104,6 +104,8 @@ func (q *Queue) runOne(ctx context.Context, id string) {
 		cmd = agentproto.CmdUserUnsuspend
 	case "user.set_shell":
 		cmd = agentproto.CmdUserSetShell
+	case "user.set_password":
+		cmd = agentproto.CmdUserSetPassword
 	case "domain.apply":
 		cmd = agentproto.CmdDomainApply
 	case "domain.delete":

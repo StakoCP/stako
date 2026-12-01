@@ -138,6 +138,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	if j, err := s.jobs.Enqueue(r.Context(), "user.provision", ac.User.ID, map[string]any{
 		"username": u.Username,
 		"shell":    shellPath,
+		"password": req.Password,
 	}); err == nil {
 		jobID = &j.ID
 	}
@@ -250,6 +251,12 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		_, _ = s.jobs.Enqueue(r.Context(), "user.set_shell", ac.User.ID, map[string]any{
 			"username": u.Username,
 			"shell":    shellPath,
+		})
+	}
+	if req.Password != nil {
+		_, _ = s.jobs.Enqueue(r.Context(), "user.set_password", ac.User.ID, map[string]any{
+			"username": u.Username,
+			"password": *req.Password,
 		})
 	}
 	s.audit(r, ac.User, "user.update", "user", u.ID, "success", nil)

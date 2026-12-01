@@ -264,6 +264,10 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		handleStoreErr(w, err)
 		return
 	}
+	_, _ = s.jobs.Enqueue(r.Context(), "user.set_password", ac.User.ID, map[string]any{
+		"username": ac.User.Username,
+		"password": req.NewPassword,
+	})
 	if ac.Session != nil {
 		_ = s.store.DeleteOtherSessions(r.Context(), ac.User.ID, ac.Session.ID)
 	} else {
