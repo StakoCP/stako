@@ -1,11 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import ActionIcon from '../components/ActionIcon.svelte';
   import { api, ApiError } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
   import { formatBytes, formatDateTime, formatQuota, formatUptime } from '../lib/format';
   import { fmt, i18n } from '../lib/i18n.svelte';
+  import { toast } from '../lib/toast.svelte';
   import type {
     AuditEntry,
+    IPAddress,
     Job,
     MonitoringMetrics,
     Package,
@@ -21,6 +24,7 @@
   let appCount = $state(0);
   let containerCount = $state(0);
   let dbCount = $state(0);
+  let ips = $state<IPAddress[]>([]);
   let recentJobs = $state<Job[]>([]);
   let recentAudit = $state<AuditEntry[]>([]);
   let loading = $state(true);
@@ -34,12 +38,13 @@
     loading = true;
     error = '';
     try {
-      const [domRes, appRes, cntRes, dbRes, jobRes] = await Promise.allSettled([
+      const [domRes, appRes, cntRes, dbRes, jobRes, ipRes] = await Promise.allSettled([
         api.get<{ total: number }>('/domains?limit=1'),
         api.get<{ total: number }>('/apps?limit=1'),
         api.get<{ total: number }>('/docker/containers?limit=1'),
         api.get<{ total: number }>('/databases?limit=1'),
         api.get<{ items: Job[] }>('/jobs?limit=5'),
+        api.get<{ items: IPAddress[] }>('/ips'),
       ]);
 
       if (domRes.status === 'fulfilled') domainCount = domRes.value.total;
@@ -47,6 +52,7 @@
       if (cntRes.status === 'fulfilled') containerCount = cntRes.value.total;
       if (dbRes.status === 'fulfilled') dbCount = dbRes.value.total;
       if (jobRes.status === 'fulfilled') recentJobs = jobRes.value.items;
+      if (ipRes.status === 'fulfilled') ips = ipRes.value.items;
 
       if (isAdmin) {
         const [sysRes, metRes, secRes, audRes] = await Promise.allSettled([
@@ -91,6 +97,19 @@
     if (status === 'running') return 'badge-primary';
     return 'badge-warning';
   }
+
+  let publicIPs = $derived(
+    ips.filter((x) => x.visibility === 'public')
+  );
+
+  async function copyIp(ip: string) {
+    try {
+      await navigator.clipboard.writeText(ip);
+      toast.success(`${i18n.t.dashboard.publicIpCopied}: ${ip}`);
+    } catch {
+      toast.error(i18n.t.common.errorGeneric);
+    }
+  }
 </script>
 
 <div class="page-header">
@@ -128,6 +147,40 @@
     </div>
   </div>
 {/if}
+
+<div class="card dash-section">
+  <div class="card-header-row">
+    <div>
+      <h2 class="card-title">{i18n.t.dashboard.publicIpTitle}</h2>
+      <p class="form-hint">{i18n.t.dashboard.publicIpHint}</p>
+    </div>
+    {#if isAdmin}
+      <a href="#/ips" class="btn btn-sm">{i18n.t.nav.ips}</a>
+    {/if}
+  </div>
+  {#if publicIPs.length === 0}
+    <p class="form-hint">{i18n.t.dashboard.publicIpEmpty}</p>
+  {:else}
+    <div class="quick-actions">
+      {#each publicIPs as item (item.id)}
+        <div class="input-group">
+          <span class="badge badge-info">{item.family.toUpperCase()}</span>
+          <span class="badge">{item.scope}</span>
+          <code class="mono">{item.ip}</code>
+          <button
+            type="button"
+            class="btn btn-sm btn-icon"
+            title={i18n.t.common.copy}
+            aria-label={i18n.t.common.copy}
+            onclick={() => copyIp(item.ip)}
+          >
+            <ActionIcon name="copy" />
+          </button>
+        </div>
+      {/each}
+    </div>
+  {/if}
+</div>
 
 {#if loading}
   <p class="dash-section">{i18n.t.common.loading}</p>
