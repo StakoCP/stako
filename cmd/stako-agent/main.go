@@ -195,6 +195,12 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		if dryRun {
 			return runExec(resp, true, logger, "chpasswd", username)
 		}
+		if exec.Command("id", username).Run() != nil {
+			_ = exec.Command("useradd", "-m", "-s", "/usr/sbin/nologin", username).Run()
+			homeDir := "/home/" + username
+			_ = exec.Command("chown", username+":www-data", homeDir).Run()
+			_ = os.Chmod(homeDir, 0o710)
+		}
 		cmd := exec.Command("chpasswd")
 		cmd.Stdin = strings.NewReader(username + ":" + password + "\n")
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -2670,6 +2676,23 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 	const confDir = "/etc/proftpd/conf.d"
 	if _, err := os.Stat("/etc/proftpd"); err != nil {
 		return
+	}
+	// Allow /usr/sbin/nologin users in ProFTPD PAM (pam_shells.so blocks nologin regardless of RequireValidShell off)
+	if pamBytes, err := os.ReadFile("/etc/pam.d/proftpd"); err == nil {
+		var outLines []string
+		pamChanged := false
+		for _, line := range strings.Split(string(pamBytes), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if !strings.HasPrefix(trimmed, "#") && strings.Contains(trimmed, "pam_shells.so") {
+				outLines = append(outLines, "# "+line)
+				pamChanged = true
+			} else {
+				outLines = append(outLines, line)
+			}
+		}
+		if pamChanged {
+			_ = os.WriteFile("/etc/pam.d/proftpd", []byte(strings.Join(outLines, "\n")), 0o644)
+		}
 	}
 	// Ensure mod_tls is enabled in /etc/proftpd/modules.conf if commented out
 	if modBytes, err := os.ReadFile("/etc/proftpd/modules.conf"); err == nil {
