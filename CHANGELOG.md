@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.2.0 (2026-12-01)
+
+### Features
+- **Docker Multi-Container Proxy & Persistent Storage:**
+  - Auto-allocate conflict-free loopback host ports (`127.0.0.1:20001+`) so multiple containers using identical internal ports (e.g. `8080`) run concurrently and bind to domains via `POST /api/v1/docker/containers/{id}/proxy` without modifying app ports.
+  - Persistent volume bind mounts (`-v host:container`) on create, edit (`PATCH /api/v1/docker/containers/{id}`), and rebuild so uploaded media survives rebuilds and stays accessible in File Manager / FTP / SFTP.
+  - Docker storage inspection (`docker system df`), manual prune (`POST /api/v1/docker/prune`), post-build image/cache cleanup (`docker image prune -a -f && docker builder prune -a -f`), container log rotation (`max-size=10m`, `max-file=3`), and daily automated maintenance scheduler (`PUT /api/v1/docker/maintenance`).
+  - Local path Docker build support and distinct `rebuild` (hammer) vs `restart` icons.
+- **Web Server, SSL, Databases & Mail:**
+  - Apache2 vhost template (`vhost_apache.tmpl`), SSL DNS-01 (wildcard) & custom PEM certificate upload (`POST /api/v1/domains/{id}/ssl/custom`), and `Authorization` header forwarding in Nginx proxy blocks.
+  - Per-database restore (`POST /api/v1/databases/{id}/restore`) and password rotation (`POST /api/v1/databases/{id}/rotate-password`).
+  - Mail aliases, forwarders, catch-all (`POST /api/v1/mail/domains/{id}/aliases`), Postfix mail queue management (`GET /api/v1/mail/queue`), Roundcube `/webmail/` auto-install & Nginx proxy, and IMAP/DKIM info panel.
+- **Security, Backups, FTP/SSH & Dashboard UX:**
+  - Firewall IPv6 rules (`ip6 saddr`), ICMPv6 NDP, and outbound port 25 block toggle (`GET/PUT /api/v1/firewall/egress25`).
+  - Remote backup targets (`S3`, `Cloudflare R2`, `Backblaze B2`, `SFTP`), encrypted credentials & retention prune (`GET/PUT /api/v1/backups/config`, `POST /api/v1/backups/prune`), and real `.tar.gz` archive export.
+  - FTP/SFTP account update (`PATCH /api/v1/ftp/{id}`), per-user SSH keys (`GET/POST /api/v1/ssh-keys`), connection info modal, and password generator.
+  - Dashboard Public Server IP card with copy button, clarified Reauth modal labels, `/api/v1/docs` Quick Start & per-endpoint cURL examples with dynamic Base URL, and static GitHub Pages landing site.
+
+### Fixes
+- **Docker & Firewall:** Preserved Docker `DOCKER` NAT chains during `nftables` applies, added bridge DNS (`docker0`/`br-*` port 53) and `--network=host` for `docker build`, added rootless socket detection with system Docker fallback, and increased `agentclient` deadline to 15m for long-running jobs.
+- **FTP/ProFTPD & Permissions:** Synced Linux OS passwords (`chpasswd`) on user create/password change, configured ProFTPD (`PassivePorts 30000 30500`, `MasqueradeAddress`, `proftpd-mod-crypto` TLS, `ListOptions -a`, `Umask 022`, `pam_shells.so` bypass for `nologin`), and enforced `setgid` (`02750`) on domain directories so FTP/SFTP uploads inherit `www-data`.
+- **Security Scan & Logs:** Fixed `UpsertSecurityFinding` SQL status updates (`open` -> `resolved`), improved `nftables`/`fail2ban`/`sshd -T` detection, and extracted timestamps for centralized logs.
+
 ## v0.1.0 (2026-11-25)
 
 Initial implementation covering **Phase 0 through Phase 6**:
