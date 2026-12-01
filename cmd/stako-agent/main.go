@@ -2678,6 +2678,7 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 		return
 	}
 	// Allow /usr/sbin/nologin users in ProFTPD PAM (pam_shells.so blocks nologin regardless of RequireValidShell off)
+	needRestart := false
 	if pamBytes, err := os.ReadFile("/etc/pam.d/proftpd"); err == nil {
 		var outLines []string
 		pamChanged := false
@@ -2692,6 +2693,7 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 		}
 		if pamChanged {
 			_ = os.WriteFile("/etc/pam.d/proftpd", []byte(strings.Join(outLines, "\n")), 0o644)
+			needRestart = true
 		}
 	}
 	// Ensure mod_tls is enabled in /etc/proftpd/modules.conf if commented out
@@ -2700,6 +2702,7 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 		if strings.Contains(modStr, "#LoadModule mod_tls.c") {
 			modStr = strings.ReplaceAll(modStr, "#LoadModule mod_tls.c", "LoadModule mod_tls.c")
 			_ = os.WriteFile("/etc/proftpd/modules.conf", []byte(modStr), 0o644)
+			needRestart = true
 		}
 	}
 	certFile := "/etc/ssl/certs/ssl-cert-snakeoil.pem"
@@ -2723,15 +2726,17 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 		}
 	}
 	p := filepath.Join(confDir, "stako.conf")
-	if b, err := os.ReadFile(p); err == nil && string(b) == cfg {
-		return
+	if b, err := os.ReadFile(p); err != nil || string(b) != cfg {
+		if err := os.WriteFile(p, []byte(cfg), 0o644); err != nil {
+			logger.Warn("write proftpd config failed", "err", err)
+			return
+		}
+		needRestart = true
 	}
-	if err := os.WriteFile(p, []byte(cfg), 0o644); err != nil {
-		logger.Warn("write proftpd config failed", "err", err)
-		return
+	if needRestart {
+		_ = exec.Command("systemctl", "enable", "--now", "proftpd").Run()
+		_ = exec.Command("systemctl", "reload-or-restart", "proftpd").Run()
 	}
-	_ = exec.Command("systemctl", "enable", "--now", "proftpd").Run()
-	_ = exec.Command("systemctl", "reload-or-restart", "proftpd").Run()
 }
 
 func ensureDBAdminToolsNginx() bool {
