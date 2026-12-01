@@ -2782,7 +2782,7 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 	}
 	_ = os.MkdirAll(confDir, 0o755)
 	var cfgB strings.Builder
-	cfgB.WriteString("# Managed by Stako Panel\n<Global>\n  DefaultRoot ~\n  RequireValidShell off\n  PassivePorts 30000 30500\n")
+	cfgB.WriteString("# Managed by Stako Panel\n<Global>\n  DefaultRoot ~\n  RequireValidShell off\n  ListOptions \"-a\"\n  Umask 022 022\n  PassivePorts 30000 30500\n")
 	if pubIP := detectPublicIP("https://api.ipify.org"); pubIP != "" {
 		cfgB.WriteString("  MasqueradeAddress " + pubIP + "\n")
 	}
