@@ -2,8 +2,11 @@
 package api
 
 import (
+	"context"
 	"fmt"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/StakoCP/stako/internal/agentproto"
@@ -87,19 +90,22 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name       string            `json:"name"`
-		Image      string            `json:"image"`
-		RepoURL    string            `json:"repo_url"`
-		RepoBranch string            `json:"repo_branch"`
-		Dockerfile string            `json:"dockerfile"`
-		LocalPath  string            `json:"local_path"`
-		UserID     *string           `json:"user_id"`
-		DomainID   *string           `json:"domain_id"`
-		Ports      []string          `json:"ports"`
-		Volumes    []string          `json:"volumes"`
-		Env        map[string]string `json:"env"`
-		CPULimit   string            `json:"cpu_limit"`
-		MemoryMB   int               `json:"memory_mb"`
+		Name          string            `json:"name"`
+		Image         string            `json:"image"`
+		RepoURL       string            `json:"repo_url"`
+		RepoBranch    string            `json:"repo_branch"`
+		Dockerfile    string            `json:"dockerfile"`
+		LocalPath     string            `json:"local_path"`
+		UserID        *string           `json:"user_id"`
+		DomainID      *string           `json:"domain_id"`
+		ContainerPort int               `json:"container_port"`
+		ProxyPath     string            `json:"proxy_path"`
+		IssueSSL      bool              `json:"issue_ssl"`
+		Ports         []string          `json:"ports"`
+		Volumes       []string          `json:"volumes"`
+		Env           map[string]string `json:"env"`
+		CPULimit      string            `json:"cpu_limit"`
+		MemoryMB      int               `json:"memory_mb"`
 	}
 	if err := DecodeJSON(r, &req); err != nil {
 		WriteProblem(w, http.StatusBadRequest, "validation", "Invalid request", err.Error())
@@ -158,6 +164,12 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 	if req.Ports == nil {
 		req.Ports = []string{}
 	}
+	normalizedPorts, primaryHostPort, err := s.normalizeContainerPorts(r.Context(), req.Ports, req.ContainerPort)
+	if err != nil {
+		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Invalid port configuration", err.Error())
+		return
+	}
+	req.Ports = normalizedPorts
 	if req.Volumes == nil {
 		req.Volumes = []string{}
 	}
@@ -195,10 +207,237 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 	}); err == nil {
 		jobID = &j.ID
 	}
+	var proxyJobID *string
+	if req.DomainID != nil && strings.TrimSpace(*req.DomainID) != "" && primaryHostPort > 0 {
+		if _, pJob, bindErr := s.bindContainerToDomain(r, ac, c, strings.TrimSpace(*req.DomainID), req.ContainerPort, req.ProxyPath, req.IssueSSL); bindErr == nil {
+			proxyJobID = pJob
+		}
+	}
 	s.audit(r, ac.User, "docker.create", "container", c.ID, "success", map[string]any{
-		"name": c.Name, "image": c.Image, "repo_url": c.RepoURL, "local_path": c.LocalPath,
+		"name": c.Name, "image": c.Image, "repo_url": c.RepoURL, "local_path": c.LocalPath, "ports": c.Ports,
 	})
-	WriteJSON(w, http.StatusCreated, map[string]any{"container": c, "job_id": jobID})
+	WriteJSON(w, http.StatusCreated, map[string]any{
+		"container":    c,
+		"job_id":       jobID,
+		"proxy_job_id": proxyJobID,
+		"host_port":    primaryHostPort,
+	})
+}
+
+func parseHostAndContainerPort(spec string) (hostPort, containerPort int) {
+	spec = strings.TrimSpace(spec)
+	if spec == "" {
+		return 0, 0
+	}
+	// Strip protocol suffix like /tcp or /udp
+	if idx := strings.Index(spec, "/"); idx >= 0 {
+		spec = spec[:idx]
+	}
+	parts := strings.Split(spec, ":")
+	switch len(parts) {
+	case 1:
+		c, _ := strconv.Atoi(parts[0])
+		return 0, c
+	case 2:
+		if strings.EqualFold(parts[0], "auto") {
+			c, _ := strconv.Atoi(parts[1])
+			return 0, c
+		}
+		h, _ := strconv.Atoi(parts[0])
+		c, _ := strconv.Atoi(parts[1])
+		return h, c
+	case 3:
+		h, _ := strconv.Atoi(parts[1])
+		c, _ := strconv.Atoi(parts[2])
+		return h, c
+	}
+	return 0, 0
+}
+
+func (s *Server) allocateDockerHostPort(ctx context.Context, used map[int]bool) int {
+	if used == nil {
+		used = map[int]bool{}
+	}
+	if containers, _, err := s.store.ListContainers(ctx, nil, nil, 1000, 0); err == nil {
+		for _, c := range containers {
+			for _, p := range c.Ports {
+				if hp, _ := parseHostAndContainerPort(p); hp > 0 {
+					used[hp] = true
+				}
+			}
+		}
+	}
+	if apps, _, err := s.store.ListApps(ctx, nil, nil, 1000, 0); err == nil {
+		for _, a := range apps {
+			if a.Port > 0 {
+				used[a.Port] = true
+			}
+		}
+	}
+	for port := 20001; port <= 29999; port++ {
+		if used[port] {
+			continue
+		}
+		if ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			_ = ln.Close()
+			used[port] = true
+			return port
+		}
+	}
+	return 0
+}
+
+func (s *Server) normalizeContainerPorts(ctx context.Context, rawPorts []string, containerPort int) ([]string, int, error) {
+	used := map[int]bool{}
+	out := make([]string, 0, len(rawPorts)+1)
+	primaryHostPort := 0
+	hasContainerPort := false
+
+	for _, raw := range rawPorts {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		hp, cp := parseHostAndContainerPort(raw)
+		if cp <= 0 || cp > 65535 {
+			return nil, 0, fmt.Errorf("invalid container port in %q", raw)
+		}
+		if hp == 0 {
+			hp = s.allocateDockerHostPort(ctx, used)
+			if hp == 0 {
+				return nil, 0, fmt.Errorf("no free host loopback port available")
+			}
+			out = append(out, fmt.Sprintf("127.0.0.1:%d:%d", hp, cp))
+		} else {
+			used[hp] = true
+			out = append(out, raw)
+		}
+		if primaryHostPort == 0 || (containerPort > 0 && cp == containerPort) {
+			primaryHostPort = hp
+		}
+		if containerPort > 0 && cp == containerPort {
+			hasContainerPort = true
+		}
+	}
+
+	if containerPort > 0 && !hasContainerPort {
+		if containerPort > 65535 {
+			return nil, 0, fmt.Errorf("invalid container_port %d", containerPort)
+		}
+		hp := s.allocateDockerHostPort(ctx, used)
+		if hp == 0 {
+			return nil, 0, fmt.Errorf("no free host loopback port available")
+		}
+		out = append(out, fmt.Sprintf("127.0.0.1:%d:%d", hp, containerPort))
+		primaryHostPort = hp
+	}
+	return out, primaryHostPort, nil
+}
+
+func (s *Server) bindContainerToDomain(r *http.Request, ac *AuthContext, c *store.Container, domainID string, containerPort int, proxyPath string, issueSSL bool) (int, *string, error) {
+	dom, err := s.store.GetDomain(r.Context(), domainID)
+	if err != nil {
+		return 0, nil, err
+	}
+	if !s.canAccessOwned(r, ac, dom.UserID) {
+		return 0, nil, fmt.Errorf("forbidden domain")
+	}
+	domOwner, err := s.store.GetUserByID(r.Context(), dom.UserID)
+	if err != nil {
+		return 0, nil, err
+	}
+	var hostPort int
+	for _, p := range c.Ports {
+		hp, cp := parseHostAndContainerPort(p)
+		if hp > 0 && (containerPort == 0 || cp == containerPort) {
+			hostPort = hp
+			break
+		}
+	}
+	if hostPort == 0 {
+		return 0, nil, fmt.Errorf("container has no mapped host loopback port for internal port %d", containerPort)
+	}
+	if proxyPath == "" {
+		proxyPath = "/"
+	}
+	if !strings.HasPrefix(proxyPath, "/") {
+		proxyPath = "/" + proxyPath
+	}
+	upstream := fmt.Sprintf("http://127.0.0.1:%d", hostPort)
+	if proxyPath == "/" {
+		dom.Template = "proxy"
+		dom.ProxyTarget = upstream
+	}
+	if issueSSL {
+		dom.SSLEnabled = true
+		if dom.SSLMode == "" || dom.SSLMode == "none" {
+			dom.SSLMode = "letsencrypt"
+		}
+	}
+	if err := s.store.UpdateDomain(r.Context(), dom); err != nil {
+		return 0, nil, err
+	}
+	prID, _ := crypto.RandomID("pr")
+	_ = s.store.CreateProxyRule(r.Context(), &store.ProxyRule{
+		ID:        prID,
+		DomainID:  dom.ID,
+		Path:      proxyPath,
+		Upstream:  upstream,
+		WebSocket: true,
+	})
+	_ = s.store.UpdateContainerDomainAndPorts(r.Context(), c.ID, &dom.ID, c.Ports)
+	c.DomainID = &dom.ID
+	jobID := s.enqueueDomainApply(r, ac.User.ID, dom, domOwner)
+	if issueSSL {
+		_, _ = s.jobs.Enqueue(r.Context(), "ssl.issue", ac.User.ID, map[string]any{"domain": dom.Domain})
+	}
+	return hostPort, jobID, nil
+}
+
+func (s *Server) handleConnectContainerDomain(w http.ResponseWriter, r *http.Request) {
+	ac := GetAuth(r)
+	if ac.User.Role == "readonly" {
+		WriteProblem(w, http.StatusForbidden, "forbidden", "Forbidden", "")
+		return
+	}
+	c, err := s.store.GetContainer(r.Context(), r.PathValue("id"))
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	if !s.canAccessOwned(r, ac, c.UserID) {
+		WriteProblem(w, http.StatusForbidden, "forbidden", "Forbidden", "")
+		return
+	}
+	var req struct {
+		DomainID      string `json:"domain_id"`
+		ContainerPort int    `json:"container_port"`
+		Path          string `json:"path"`
+		IssueSSL      bool   `json:"issue_ssl"`
+	}
+	if err := DecodeJSON(r, &req); err != nil {
+		WriteProblem(w, http.StatusBadRequest, "validation", "Invalid request", err.Error())
+		return
+	}
+	req.DomainID = strings.TrimSpace(req.DomainID)
+	if req.DomainID == "" {
+		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "domain_id is required", "")
+		return
+	}
+	hostPort, jobID, err := s.bindContainerToDomain(r, ac, c, req.DomainID, req.ContainerPort, strings.TrimSpace(req.Path), req.IssueSSL)
+	if err != nil {
+		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Failed to connect container to domain", err.Error())
+		return
+	}
+	s.audit(r, ac.User, "docker.proxy_bind", "container", c.ID, "success", map[string]any{
+		"domain_id": req.DomainID, "host_port": hostPort, "container_port": req.ContainerPort,
+	})
+	WriteJSON(w, http.StatusOK, map[string]any{
+		"container": c,
+		"host_port": hostPort,
+		"upstream":  fmt.Sprintf("http://127.0.0.1:%d", hostPort),
+		"job_id":    jobID,
+	})
 }
 
 func (s *Server) handleRebuildContainer(w http.ResponseWriter, r *http.Request) {

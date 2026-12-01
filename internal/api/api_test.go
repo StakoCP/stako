@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
@@ -1850,6 +1851,113 @@ func TestBackupRemoteConfigAndPrune(t *testing.T) {
 	rec = doReq(t, h, "POST", "/api/v1/backups/prune", nil, cookies, csrf)
 	if rec.Code != 200 {
 		t.Fatalf("prune backups = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if valid, _, _, err := st.VerifyAuditChain(context.Background()); err != nil || !valid {
+		t.Fatalf("audit chain broken: valid=%v err=%v", valid, err)
+	}
+}
+
+func TestMultiContainerSameInternalPortNginxProxy(t *testing.T) {
+	_, st, h := setupTestServer(t)
+
+	rec := doReq(t, h, "POST", "/api/v1/auth/login", map[string]string{
+		"username": "admin", "password": "Admin-Strong-Password-123",
+	}, nil, "")
+	if rec.Code != 200 {
+		t.Fatalf("login = %d", rec.Code)
+	}
+	var loginResp struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &loginResp)
+	cookies := rec.Result().Cookies()
+	csrf := loginResp.CSRFToken
+
+	// Create Domain A and Domain B
+	rec = doReq(t, h, "POST", "/api/v1/domains", map[string]any{"domain": "api-a.example"}, cookies, csrf)
+	if rec.Code != 201 {
+		t.Fatalf("create domain A = %d: %s", rec.Code, rec.Body.String())
+	}
+	var domAResp struct {
+		Domain struct {
+			ID string `json:"id"`
+		} `json:"domain"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &domAResp)
+
+	rec = doReq(t, h, "POST", "/api/v1/domains", map[string]any{"domain": "api-b.example"}, cookies, csrf)
+	if rec.Code != 201 {
+		t.Fatalf("create domain B = %d: %s", rec.Code, rec.Body.String())
+	}
+	var domBResp struct {
+		Domain struct {
+			ID string `json:"id"`
+		} `json:"domain"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &domBResp)
+
+	// Container A: Go API on internal port 8080, linked to Domain A at creation
+	rec = doReq(t, h, "POST", "/api/v1/docker/containers", map[string]any{
+		"name":           "go-api-a",
+		"image":          "golang:1.23-alpine",
+		"container_port": 8080,
+		"domain_id":      domAResp.Domain.ID,
+	}, cookies, csrf)
+	if rec.Code != 201 {
+		t.Fatalf("create container A = %d: %s", rec.Code, rec.Body.String())
+	}
+	var cAResp struct {
+		HostPort  int `json:"host_port"`
+		Container struct {
+			ID    string   `json:"id"`
+			Ports []string `json:"ports"`
+		} `json:"container"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &cAResp)
+	if cAResp.HostPort < 20001 || len(cAResp.Container.Ports) == 0 {
+		t.Fatalf("expected auto host port for container A, got host_port=%d ports=%v", cAResp.HostPort, cAResp.Container.Ports)
+	}
+
+	// Container B: Another Go API ALSO on internal port 8080 (passed as bare "8080")
+	rec = doReq(t, h, "POST", "/api/v1/docker/containers", map[string]any{
+		"name":  "go-api-b",
+		"image": "golang:1.23-alpine",
+		"ports": []string{"8080"},
+	}, cookies, csrf)
+	if rec.Code != 201 {
+		t.Fatalf("create container B = %d: %s", rec.Code, rec.Body.String())
+	}
+	var cBResp struct {
+		HostPort  int `json:"host_port"`
+		Container struct {
+			ID    string   `json:"id"`
+			Ports []string `json:"ports"`
+		} `json:"container"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &cBResp)
+	if cBResp.HostPort < 20001 || cBResp.HostPort == cAResp.HostPort {
+		t.Fatalf("expected distinct auto host port for container B, got A=%d B=%d", cAResp.HostPort, cBResp.HostPort)
+	}
+
+	// Connect Container B to Domain B via POST /api/v1/docker/containers/{id}/proxy
+	rec = doReq(t, h, "POST", "/api/v1/docker/containers/"+cBResp.Container.ID+"/proxy", map[string]any{
+		"domain_id":      domBResp.Domain.ID,
+		"container_port": 8080,
+		"path":           "/",
+	}, cookies, csrf)
+	if rec.Code != 200 {
+		t.Fatalf("connect container B proxy = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Verify Domain A and Domain B both have template=proxy with distinct 127.0.0.1:<port> upstreams
+	rec = doReq(t, h, "GET", "/api/v1/domains/"+domAResp.Domain.ID, nil, cookies, "")
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(fmt.Sprintf("http://127.0.0.1:%d", cAResp.HostPort))) {
+		t.Fatalf("domain A proxy_target mismatch: %s", rec.Body.String())
+	}
+	rec = doReq(t, h, "GET", "/api/v1/domains/"+domBResp.Domain.ID, nil, cookies, "")
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(fmt.Sprintf("http://127.0.0.1:%d", cBResp.HostPort))) {
+		t.Fatalf("domain B proxy_target mismatch: %s", rec.Body.String())
 	}
 
 	if valid, _, _, err := st.VerifyAuditChain(context.Background()); err != nil || !valid {

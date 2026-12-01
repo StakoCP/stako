@@ -62,6 +62,15 @@
   let deleteContainerTarget = $state<Container | null>(null);
   let deletingContainer = $state(false);
 
+  // Connect Domain (Nginx Proxy) modal
+  let proxyTarget = $state<Container | null>(null);
+  let pDomainId = $state('');
+  let pContainerPort = $state(8080);
+  let pPath = $state('/');
+  let pIssueSsl = $state(false);
+  let pFormError = $state('');
+  let pSaving = $state(false);
+
   // Deploy stack modal
   let deployStackOpen = $state(false);
   let sName = $state('');
@@ -91,6 +100,20 @@
       return fieldMsg || err.detail || err.title;
     }
     return i18n.t.common.errorGeneric;
+  }
+
+  function domainNameById(domainId: string | null): string | null {
+    if (!domainId) return null;
+    const found = domains.find((d) => d.id === domainId);
+    return found ? found.domain : null;
+  }
+
+  function extractContainerPort(ports: string[] | undefined): number {
+    if (!ports || ports.length === 0) return 8080;
+    const first = ports[0].trim();
+    const lastSeg = (first.split(':').pop() ?? '').split('/')[0].trim();
+    const parsed = Number.parseInt(lastSeg, 10);
+    return Number.isFinite(parsed) && parsed > 0 && parsed <= 65535 ? parsed : 8080;
   }
 
   async function loadContainers() {
@@ -277,6 +300,40 @@
     }
   }
 
+  function openConnectProxy(c: Container) {
+    proxyTarget = c;
+    pDomainId = c.domain_id ?? domains[0]?.id ?? '';
+    pContainerPort = extractContainerPort(c.ports);
+    pPath = '/';
+    pIssueSsl = false;
+    pFormError = '';
+  }
+
+  async function submitConnectProxy(e: SubmitEvent) {
+    e.preventDefault();
+    if (!proxyTarget) return;
+    pFormError = '';
+    pSaving = true;
+    try {
+      const res = await api.post<{ container: Container; host_port: number; upstream: string; job_id?: string | null }>(
+        `/docker/containers/${proxyTarget.id}/proxy`,
+        {
+          domain_id: pDomainId,
+          container_port: Number(pContainerPort) || 8080,
+          path: pPath.trim() || '/',
+          issue_ssl: pIssueSsl,
+        }
+      );
+      notifyJob(`${i18n.t.docker.proxyBound} (${res.upstream})`, res.job_id);
+      proxyTarget = null;
+      await loadContainers();
+    } catch (err) {
+      pFormError = formatApiError(err);
+    } finally {
+      pSaving = false;
+    }
+  }
+
   function openDeployStack() {
     sName = '';
     sComposeYaml = '';
@@ -393,7 +450,17 @@
         {:else}
           {#each containers as c (c.id)}
             <tr>
-              <td class="mono"><strong>{c.name}</strong></td>
+              <td class="mono">
+                <strong>{c.name}</strong>
+                {#if c.domain_id}
+                  {@const linkedDomain = domainNameById(c.domain_id)}
+                  {#if linkedDomain}
+                    <div class="mini-list-meta">
+                      <span class="badge badge-info">{linkedDomain}</span>
+                    </div>
+                  {/if}
+                {/if}
+              </td>
               <td class="mono">
                 {c.image}
                 {#if c.repo_url}
@@ -464,6 +531,15 @@
                     <ActionIcon name="logs" />
                   </button>
                   {#if canWrite}
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-icon"
+                      title={i18n.t.docker.connectDomain}
+                      aria-label={i18n.t.docker.connectDomain}
+                      onclick={() => openConnectProxy(c)}
+                    >
+                      <ActionIcon name="link" />
+                    </button>
                     <button
                       type="button"
                       class="btn btn-sm btn-icon btn-danger"
@@ -674,9 +750,9 @@
           type="text"
           class="form-control mono"
           bind:value={cPorts}
-          placeholder="127.0.0.1:8081:80"
+          placeholder="8080 or 127.0.0.1:8080:8080"
         />
-        <p class="form-hint">{i18n.t.docker.portsHint}</p>
+        <p class="form-hint">{i18n.t.docker.portAutoHint}</p>
       </div>
       <div class="form-group">
         <label class="form-label" for="c-domain">{i18n.t.docker.domain}</label>
@@ -891,6 +967,74 @@
       disabled={deletingStack}
     >
       {deletingStack ? i18n.t.common.loading : i18n.t.common.delete}
+    </button>
+  {/snippet}
+</Modal>
+
+<Modal
+  open={proxyTarget !== null}
+  title={i18n.t.docker.connectDomain}
+  onclose={() => (proxyTarget = null)}
+>
+  <form id="proxy-form" onsubmit={submitConnectProxy}>
+    {#if pFormError}
+      <div class="alert alert-danger" role="alert">{pFormError}</div>
+    {/if}
+
+    {#if proxyTarget}
+      <p class="form-hint mono">{proxyTarget.name}</p>
+    {/if}
+
+    <div class="form-group">
+      <label class="form-label" for="p-domain">{i18n.t.docker.domain}</label>
+      <select id="p-domain" class="form-control" bind:value={pDomainId} required>
+        <option value="" disabled>{i18n.t.common.none}</option>
+        {#each domains as d (d.id)}
+          <option value={d.id}>{d.domain}</option>
+        {/each}
+      </select>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="p-port">{i18n.t.docker.containerPort}</label>
+        <input
+          id="p-port"
+          type="number"
+          class="form-control mono"
+          bind:value={pContainerPort}
+          min="1"
+          max="65535"
+          required
+        />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="p-path">{i18n.t.docker.proxyPath}</label>
+        <input
+          id="p-path"
+          type="text"
+          class="form-control mono"
+          bind:value={pPath}
+          placeholder="/"
+          required
+        />
+      </div>
+    </div>
+
+    <div class="checkbox-group">
+      <label class="checkbox-row">
+        <input type="checkbox" bind:checked={pIssueSsl} />
+        <span>{i18n.t.docker.issueSsl}</span>
+      </label>
+    </div>
+  </form>
+
+  {#snippet footer()}
+    <button type="button" class="btn" onclick={() => (proxyTarget = null)} disabled={pSaving}>
+      {i18n.t.common.cancel}
+    </button>
+    <button type="submit" form="proxy-form" class="btn btn-primary" disabled={pSaving || !pDomainId}>
+      {pSaving ? i18n.t.common.loading : i18n.t.common.save}
     </button>
   {/snippet}
 </Modal>

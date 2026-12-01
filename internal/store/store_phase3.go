@@ -165,6 +165,12 @@ func (s *Store) UpdateContainerStatus(ctx context.Context, id, status string) er
 	return err
 }
 
+func (s *Store) UpdateContainerDomainAndPorts(ctx context.Context, id string, domainID *string, ports []string) error {
+	portsJSON, _ := json.Marshal(ports)
+	_, err := s.db.ExecContext(ctx, `UPDATE containers SET domain_id=?, ports_json=? WHERE id=?`, domainID, string(portsJSON), id)
+	return err
+}
+
 func (s *Store) DeleteContainer(ctx context.Context, id string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM containers WHERE id=?`, id)
 	if err != nil {
