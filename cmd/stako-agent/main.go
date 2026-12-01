@@ -1246,7 +1246,7 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			}
 			_ = runDockerUser(agentproto.Response{}, false, logger, username, "rm", "-f", name)
 		}
-		args := []string{"run", "-d", "--name", name, "--restart", "unless-stopped", "--security-opt", "no-new-privileges", "--cap-drop=ALL"}
+		args := []string{"run", "-d", "--name", name, "--restart", "unless-stopped", "--security-opt", "no-new-privileges", "--cap-drop=ALL", "--log-driver", "json-file", "--log-opt", "max-size=10m", "--log-opt", "max-file=3"}
 		if cpuLimit != "" {
 			args = append(args, "--cpus", cpuLimit)
 		}
@@ -1268,7 +1268,12 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			}
 		}
 		args = append(args, image)
-		return runDockerUser(resp, dryRun, logger, username, args...)
+		r := runDockerUser(resp, dryRun, logger, username, args...)
+		if r.OK && !dryRun && (localPath != "" || repoURL != "") {
+			_ = runDockerUser(agentproto.Response{}, false, logger, username, "image", "prune", "-a", "-f")
+			_ = runDockerUser(agentproto.Response{}, false, logger, username, "builder", "prune", "-f")
+		}
+		return r
 
 	case agentproto.CmdDockerAction:
 		username, _ := req.Args["username"].(string)

@@ -1078,7 +1078,7 @@ func (s *Server) loadDockerMaintenancePolicy(ctx context.Context) dockerMaintena
 		Enabled:                true,
 		ScheduleHour:           3,
 		PruneDanglingImages:    true,
-		PruneAllUnusedImages:   false,
+		PruneAllUnusedImages:   true,
 		PruneStoppedContainers: true,
 		PruneBuildCache:        true,
 		PruneUnusedVolumes:     false,
