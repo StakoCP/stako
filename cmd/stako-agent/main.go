@@ -2720,6 +2720,9 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 	}
 	_ = os.MkdirAll(confDir, 0o755)
 	cfg := "# Managed by Stako Panel\nDefaultRoot ~\nRequireValidShell off\nPassivePorts 30000 30500\n"
+	if pubIP := detectPublicIP("https://api.ipify.org"); pubIP != "" {
+		cfg += "MasqueradeAddress " + pubIP + "\n"
+	}
 	if _, err := os.Stat(certFile); err == nil {
 		if _, err := os.Stat(keyFile); err == nil {
 			cfg += fmt.Sprintf("<IfModule mod_tls.c>\n  TLSEngine on\n  TLSLog /var/log/proftpd/tls.log\n  TLSProtocol TLSv1.2 TLSv1.3\n  TLSRSACertificateFile %s\n  TLSRSACertificateKeyFile %s\n  TLSOptions NoCertRequest EnableDiags\n  TLSRequired off\n</IfModule>\n", certFile, keyFile)

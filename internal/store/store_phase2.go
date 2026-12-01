@@ -70,22 +70,49 @@ func (s *Store) migratePhase2() error {
 
 func (s *Store) seedDefaultFirewall() error {
 	var count int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM firewall_rules`).Scan(&count); err != nil || count > 0 {
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM firewall_rules`).Scan(&count); err != nil {
 		return err
 	}
 	now := time.Now().UTC()
-	rules := []FirewallRule{
-		{ID: "fw_ssh", Action: "allow", Protocol: "tcp", Port: "22", SourceCIDR: "0.0.0.0/0", Comment: "SSH", CreatedAt: now},
-		{ID: "fw_http", Action: "allow", Protocol: "tcp", Port: "80", SourceCIDR: "0.0.0.0/0", Comment: "HTTP", CreatedAt: now},
-		{ID: "fw_https", Action: "allow", Protocol: "tcp", Port: "443", SourceCIDR: "0.0.0.0/0", Comment: "HTTPS", CreatedAt: now},
-		{ID: "fw_panel", Action: "allow", Protocol: "tcp", Port: "8083", SourceCIDR: "0.0.0.0/0", Comment: "Stako Panel", CreatedAt: now},
-		{ID: "fw_ftp", Action: "allow", Protocol: "tcp", Port: "21", SourceCIDR: "0.0.0.0/0", Comment: "FTP/FTPS", CreatedAt: now},
-		{ID: "fw_ftp_pasv", Action: "allow", Protocol: "tcp", Port: "30000-30500", SourceCIDR: "0.0.0.0/0", Comment: "FTP Passive", CreatedAt: now},
-	}
-	for _, r := range rules {
-		if err := s.CreateFirewallRule(context.Background(), &r); err != nil {
-			return err
+	if count == 0 {
+		rules := []FirewallRule{
+			{ID: "fw_ssh", Action: "allow", Protocol: "tcp", Port: "22", SourceCIDR: "0.0.0.0/0", Comment: "SSH", CreatedAt: now},
+			{ID: "fw_http", Action: "allow", Protocol: "tcp", Port: "80", SourceCIDR: "0.0.0.0/0", Comment: "HTTP", CreatedAt: now},
+			{ID: "fw_https", Action: "allow", Protocol: "tcp", Port: "443", SourceCIDR: "0.0.0.0/0", Comment: "HTTPS", CreatedAt: now},
+			{ID: "fw_panel", Action: "allow", Protocol: "tcp", Port: "8083", SourceCIDR: "0.0.0.0/0", Comment: "Stako Panel", CreatedAt: now},
+			{ID: "fw_ftp", Action: "allow", Protocol: "tcp", Port: "21", SourceCIDR: "0.0.0.0/0", Comment: "FTP/FTPS", CreatedAt: now},
+			{ID: "fw_ftp_pasv", Action: "allow", Protocol: "tcp", Port: "30000-30500", SourceCIDR: "0.0.0.0/0", Comment: "FTP Passive", CreatedAt: now},
 		}
+		for _, r := range rules {
+			if err := s.CreateFirewallRule(context.Background(), &r); err != nil {
+				return err
+			}
+		}
+		_ = s.SetSetting(context.Background(), "fw_ftp_seeded", "true")
+		return nil
+	}
+	if v, _ := s.GetSetting(context.Background(), "fw_ftp_seeded"); v != "true" {
+		rules, _ := s.ListFirewallRules(context.Background())
+		has21, hasPasv := false, false
+		for _, r := range rules {
+			if r.Port == "21" {
+				has21 = true
+			}
+			if r.Port == "30000-30500" {
+				hasPasv = true
+			}
+		}
+		if !has21 {
+			_ = s.CreateFirewallRule(context.Background(), &FirewallRule{
+				ID: "fw_ftp", Action: "allow", Protocol: "tcp", Port: "21", SourceCIDR: "0.0.0.0/0", Comment: "FTP/FTPS", CreatedAt: now,
+			})
+		}
+		if !hasPasv {
+			_ = s.CreateFirewallRule(context.Background(), &FirewallRule{
+				ID: "fw_ftp_pasv", Action: "allow", Protocol: "tcp", Port: "30000-30500", SourceCIDR: "0.0.0.0/0", Comment: "FTP Passive", CreatedAt: now,
+			})
+		}
+		_ = s.SetSetting(context.Background(), "fw_ftp_seeded", "true")
 	}
 	return nil
 }
