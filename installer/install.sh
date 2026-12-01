@@ -10,6 +10,7 @@ export DEBIAN_FRONTEND=noninteractive
 PRESET="standard"
 DRY_RUN=0
 UPDATE_ONLY=0
+FROM_SOURCE=0
 SKIP_UPGRADE=0
 STAKO_VERSION="latest"
 REPO="StakoCP/stako"
@@ -30,6 +31,7 @@ Usage: $0 [options]
   --preset basic|standard|full   Service profile (default: standard)
   --version TAG                  Stako release tag (default: latest)
   --from-dir PATH                Install Stako binaries from local directory instead of GitHub
+  --from-source                  Build frontend and Go binaries from main branch source
   --update                       In-place update of Stako binaries only (preserves DB, keys, and sites)
   --with-dns                     Install PowerDNS server (default: off)
   --with-apache                  Install Apache2 backend
@@ -54,6 +56,7 @@ while [[ $# -gt 0 ]]; do
     --preset) PRESET="${2:?}"; shift 2 ;;
     --version) STAKO_VERSION="${2:?}"; shift 2 ;;
     --from-dir) FROM_DIR="${2:?}"; shift 2 ;;
+    --from-source) FROM_SOURCE=1; shift ;;
     --update) UPDATE_ONLY=1; shift ;;
     --with-dns) WITH_DNS="yes"; shift ;;
     --with-apache) EXTRA_PKGS="$EXTRA_PKGS apache2"; shift ;;
@@ -300,7 +303,7 @@ install_stako_binaries() {
   tmp="$(mktemp -d)"
   trap 'rm -rf "${tmp:-}"' EXIT RETURN
 
-  if curl -fsSL "$base_url/SHA256SUMS" -o "$tmp/SHA256SUMS" 2>/dev/null; then
+  if [[ "$FROM_SOURCE" -eq 0 && "$STAKO_VERSION" != "main" ]] && curl -fsSL "$base_url/SHA256SUMS" -o "$tmp/SHA256SUMS" 2>/dev/null; then
     local ok=1
     for bin in "stako-core-linux-$ARCH" "stako-agent-linux-$ARCH" "stako-linux-$ARCH"; do
       if ! curl -fsSL "$base_url/$bin" -o "$tmp/$bin"; then

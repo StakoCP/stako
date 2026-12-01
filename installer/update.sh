@@ -3,4 +3,8 @@
 set -euo pipefail
 
 curl -fsSLO https://raw.githubusercontent.com/StakoCP/stako/refs/heads/main/installer/install.sh
-bash install.sh --update "$@"
+if [[ " $* " == *" --version "* ]]; then
+  bash install.sh --update "$@"
+else
+  bash install.sh --update --from-source "$@"
+fi
