@@ -2339,6 +2339,7 @@ func ensureDocrootPermissions(username, docroot string) {
 		_ = os.Chmod(cur, 0o750)
 	}
 	_ = exec.Command("chown", "-R", username+":www-data", clean).Run()
+	_ = os.Chmod(clean, 0o2750)
 }
 
 func isValidPHPVersion(v string) bool {
