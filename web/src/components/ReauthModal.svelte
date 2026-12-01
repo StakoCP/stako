@@ -51,8 +51,8 @@
       resolver = null;
       res?.(true);
     } catch (err) {
-      if (err instanceof ApiError && err.detail) {
-        error = err.detail;
+      if (err instanceof ApiError && (err.detail || err.title)) {
+        error = err.detail || err.title;
       } else {
         error = i18n.t.reauth.failed;
       }
@@ -63,7 +63,12 @@
 </script>
 
 <Modal open={open} title={i18n.t.reauth.title} onclose={closeCancel}>
-  <p class="page-subtitle">{i18n.t.reauth.subtitle}</p>
+  <p class="page-subtitle">
+    {i18n.t.reauth.subtitle}
+    {#if auth.user?.username}
+      (<strong>{auth.user.username}</strong>)
+    {/if}
+  </p>
   <form id="reauth-form" onsubmit={handleSubmit}>
     {#if error}
       <div class="alert alert-danger" role="alert">{error}</div>
