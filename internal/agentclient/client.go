@@ -23,6 +23,29 @@ func New(sockPath string, dryRun bool) *Client {
 	return &Client{sockPath: sockPath, dryRun: dryRun}
 }
 
+func commandTimeout(cmd string) time.Duration {
+	switch cmd {
+	case agentproto.CmdDockerRun,
+		agentproto.CmdDockerCompose,
+		agentproto.CmdCatalogInstall,
+		agentproto.CmdBackupRun,
+		agentproto.CmdBackupRestore,
+		agentproto.CmdBackupPrune,
+		agentproto.CmdBackupExport,
+		agentproto.CmdUpdatesApply,
+		agentproto.CmdGitDeploy,
+		agentproto.CmdGitPreviewDeploy,
+		agentproto.CmdMigrationExport,
+		agentproto.CmdPanelImport,
+		agentproto.CmdPGPITRApply,
+		agentproto.CmdDBBackup,
+		agentproto.CmdDBRestore:
+		return 15 * time.Minute
+	default:
+		return 2 * time.Minute
+	}
+}
+
 func (c *Client) Call(ctx context.Context, cmd string, args map[string]any) (*agentproto.Response, error) {
 	id, _ := crypto.RandomID("req")
 	req := agentproto.Request{ID: id, Command: cmd, Args: args}
@@ -43,7 +66,11 @@ func (c *Client) Call(ctx context.Context, cmd string, args map[string]any) (*ag
 		return nil, fmt.Errorf("connect agent socket: %w", err)
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	deadline := time.Now().Add(commandTimeout(cmd))
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	_ = conn.SetDeadline(deadline)
 
 	line, err := json.Marshal(req)
 	if err != nil {
