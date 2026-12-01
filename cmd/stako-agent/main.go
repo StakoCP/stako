@@ -2727,11 +2727,29 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 			needRestart = true
 		}
 	}
-	// Ensure mod_tls is enabled in /etc/proftpd/modules.conf if commented out
+	// Ensure mod_tls.so is available (install proftpd-mod-crypto if missing) before enabling LoadModule mod_tls.c
+	hasModTLS := func() bool {
+		_, e1 := os.Stat("/usr/lib/proftpd/mod_tls.so")
+		_, e2 := os.Stat("/usr/lib/proftpd/mod_tls.la")
+		return e1 == nil || e2 == nil
+	}
+	if !hasModTLS() {
+		if _, err := exec.LookPath("apt-get"); err == nil {
+			cmd := exec.Command("apt-get", "install", "-y", "-qq", "proftpd-mod-crypto")
+			cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+			_ = cmd.Run()
+		}
+	}
 	if modBytes, err := os.ReadFile("/etc/proftpd/modules.conf"); err == nil {
 		modStr := string(modBytes)
-		if strings.Contains(modStr, "#LoadModule mod_tls.c") {
-			modStr = strings.ReplaceAll(modStr, "#LoadModule mod_tls.c", "LoadModule mod_tls.c")
+		if hasModTLS() {
+			if strings.Contains(modStr, "#LoadModule mod_tls.c") {
+				modStr = strings.ReplaceAll(modStr, "#LoadModule mod_tls.c", "LoadModule mod_tls.c")
+				_ = os.WriteFile("/etc/proftpd/modules.conf", []byte(modStr), 0o644)
+				needRestart = true
+			}
+		} else if !strings.Contains(modStr, "#LoadModule mod_tls.c") && strings.Contains(modStr, "LoadModule mod_tls.c") {
+			modStr = strings.ReplaceAll(modStr, "LoadModule mod_tls.c", "#LoadModule mod_tls.c")
 			_ = os.WriteFile("/etc/proftpd/modules.conf", []byte(modStr), 0o644)
 			needRestart = true
 		}
