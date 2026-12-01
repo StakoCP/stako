@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -46,7 +47,7 @@ type Config struct {
 }
 
 func NewServer(cfg Config) *Server {
-	return &Server{
+	s := &Server{
 		store:        cfg.Store,
 		agent:        cfg.Agent,
 		jobs:         cfg.Jobs,
@@ -58,6 +59,19 @@ func NewServer(cfg Config) *Server {
 		idleTimeout:  30 * time.Minute,
 		absTimeout:   12 * time.Hour,
 	}
+	if s.store != nil && s.jobs != nil {
+		ctx := context.Background()
+		if v, _ := s.store.GetSetting(ctx, "fw_ftp_applied"); v != "true" {
+			if rules, err := s.store.ListFirewallRules(ctx); err == nil && len(rules) > 0 {
+				if _, err := s.jobs.Enqueue(ctx, "firewall.apply", "system", map[string]any{
+					"ruleset": s.renderNftables(ctx, rules),
+				}); err == nil {
+					_ = s.store.SetSetting(ctx, "fw_ftp_applied", "true")
+				}
+			}
+		}
+	}
+	return s
 }
 
 func (s *Server) Handler() http.Handler {
