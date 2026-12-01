@@ -1952,11 +1952,11 @@ func TestMultiContainerSameInternalPortNginxProxy(t *testing.T) {
 
 	// Verify Domain A and Domain B both have template=proxy with distinct 127.0.0.1:<port> upstreams
 	rec = doReq(t, h, "GET", "/api/v1/domains/"+domAResp.Domain.ID, nil, cookies, "")
-	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(fmt.Sprintf("http://127.0.0.1:%d", cAResp.HostPort))) {
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(fmt.Sprintf(`"proxy_target":"127.0.0.1:%d"`, cAResp.HostPort))) {
 		t.Fatalf("domain A proxy_target mismatch: %s", rec.Body.String())
 	}
 	rec = doReq(t, h, "GET", "/api/v1/domains/"+domBResp.Domain.ID, nil, cookies, "")
-	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(fmt.Sprintf("http://127.0.0.1:%d", cBResp.HostPort))) {
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(fmt.Sprintf(`"proxy_target":"127.0.0.1:%d"`, cBResp.HostPort))) {
 		t.Fatalf("domain B proxy_target mismatch: %s", rec.Body.String())
 	}
 

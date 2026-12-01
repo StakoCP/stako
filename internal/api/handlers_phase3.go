@@ -363,10 +363,17 @@ func (s *Server) bindContainerToDomain(r *http.Request, ac *AuthContext, c *stor
 	if !strings.HasPrefix(proxyPath, "/") {
 		proxyPath = "/" + proxyPath
 	}
-	upstream := fmt.Sprintf("http://127.0.0.1:%d", hostPort)
+	upstream := fmt.Sprintf("127.0.0.1:%d", hostPort)
 	if proxyPath == "/" {
 		dom.Template = "proxy"
 		dom.ProxyTarget = upstream
+		if rules, rErr := s.store.ListProxyRules(r.Context(), dom.ID); rErr == nil {
+			for _, pr := range rules {
+				if pr.Path == "/" {
+					_ = s.store.DeleteProxyRule(r.Context(), dom.ID, pr.ID)
+				}
+			}
+		}
 	}
 	if issueSSL {
 		dom.SSLEnabled = true
@@ -377,14 +384,16 @@ func (s *Server) bindContainerToDomain(r *http.Request, ac *AuthContext, c *stor
 	if err := s.store.UpdateDomain(r.Context(), dom); err != nil {
 		return 0, nil, err
 	}
-	prID, _ := crypto.RandomID("pr")
-	_ = s.store.CreateProxyRule(r.Context(), &store.ProxyRule{
-		ID:        prID,
-		DomainID:  dom.ID,
-		Path:      proxyPath,
-		Upstream:  upstream,
-		WebSocket: true,
-	})
+	if proxyPath != "/" {
+		prID, _ := crypto.RandomID("pr")
+		_ = s.store.CreateProxyRule(r.Context(), &store.ProxyRule{
+			ID:        prID,
+			DomainID:  dom.ID,
+			Path:      proxyPath,
+			Upstream:  upstream,
+			WebSocket: true,
+		})
+	}
 	_ = s.store.UpdateContainerDomainAndPorts(r.Context(), c.ID, &dom.ID, c.Ports)
 	c.DomainID = &dom.ID
 	jobID := s.enqueueDomainApply(r, ac.User.ID, dom, domOwner)
@@ -435,7 +444,7 @@ func (s *Server) handleConnectContainerDomain(w http.ResponseWriter, r *http.Req
 	WriteJSON(w, http.StatusOK, map[string]any{
 		"container": c,
 		"host_port": hostPort,
-		"upstream":  fmt.Sprintf("http://127.0.0.1:%d", hostPort),
+		"upstream":  fmt.Sprintf("127.0.0.1:%d", hostPort),
 		"job_id":    jobID,
 	})
 }

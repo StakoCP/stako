@@ -5,6 +5,7 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
+	"strings"
 	"text/template"
 )
 
@@ -44,7 +45,28 @@ type DomainVhostData struct {
 	ProxyRules  []ProxyRuleData
 }
 
+func sanitizeProxyData(d *DomainVhostData) {
+	d.ProxyTarget = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(d.ProxyTarget), "http://"), "https://")
+	if len(d.ProxyRules) == 0 {
+		return
+	}
+	filtered := make([]ProxyRuleData, 0, len(d.ProxyRules))
+	for _, r := range d.ProxyRules {
+		r.Upstream = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(r.Upstream), "http://"), "https://")
+		// Avoid duplicate `location /` when Template == "proxy" (or Stack == "nginx_apache") already renders `location /`
+		if r.Path == "/" && (d.Template == "proxy" || d.Stack == "nginx_apache") {
+			if d.ProxyTarget == "" && r.Upstream != "" {
+				d.ProxyTarget = r.Upstream
+			}
+			continue
+		}
+		filtered = append(filtered, r)
+	}
+	d.ProxyRules = filtered
+}
+
 func RenderNginxVhost(d DomainVhostData) (string, error) {
+	sanitizeProxyData(&d)
 	if d.SSLCertPath == "" {
 		d.SSLCertPath = fmt.Sprintf("/etc/letsencrypt/live/%s/fullchain.pem", d.Domain)
 	}
@@ -59,6 +81,7 @@ func RenderNginxVhost(d DomainVhostData) (string, error) {
 }
 
 func RenderApacheVhost(d DomainVhostData) (string, error) {
+	sanitizeProxyData(&d)
 	if d.SSLCertPath == "" {
 		d.SSLCertPath = fmt.Sprintf("/etc/letsencrypt/live/%s/fullchain.pem", d.Domain)
 	}
