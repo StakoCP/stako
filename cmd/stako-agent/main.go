@@ -1271,7 +1271,7 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		r := runDockerUser(resp, dryRun, logger, username, args...)
 		if r.OK && !dryRun && (localPath != "" || repoURL != "") {
 			_ = runDockerUser(agentproto.Response{}, false, logger, username, "image", "prune", "-a", "-f")
-			_ = runDockerUser(agentproto.Response{}, false, logger, username, "builder", "prune", "-f")
+			_ = runDockerUser(agentproto.Response{}, false, logger, username, "builder", "prune", "-a", "-f")
 		}
 		return r
 
@@ -1369,6 +1369,9 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		}
 		if pruneCache {
 			args := []string{"builder", "prune", "-f"}
+			if pruneAllImages || until == "" {
+				args = append(args, "-a")
+			}
 			if until != "" {
 				args = append(args, "--filter", "until="+until)
 			}
