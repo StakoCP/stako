@@ -110,11 +110,11 @@ const dict = {
     },
     reauth: {
       title: 'Konfirmasi Identitas',
-      subtitle: 'Tindakan sensitif memerlukan verifikasi ulang password Anda.',
-      password: 'Password Saat Ini',
-      totpCode: 'Kode 2FA (jika aktif)',
+      subtitle: 'Masukkan sandi dan 2FA akun Anda yang sedang login untuk melanjutkan tindakan ini:',
+      password: 'Kata Sandi Akun Anda (yang sedang login)',
+      totpCode: 'Kode 2FA Akun Anda (jika aktif)',
       submit: 'Verifikasi & Lanjutkan',
-      failed: 'Verifikasi gagal. Periksa kembali password atau kode 2FA Anda.',
+      failed: 'Verifikasi gagal. Periksa kembali password atau kode 2FA akun Anda.',
     },
     force2fa: {
       title: 'Autentikasi Dua Faktor Wajib',
@@ -1691,11 +1691,11 @@ const dict = {
     },
     reauth: {
       title: 'Confirm Your Identity',
-      subtitle: 'This sensitive action requires re-entering your password.',
-      password: 'Current Password',
-      totpCode: '2FA Code (if enabled)',
+      subtitle: 'Enter the password and 2FA code of your currently signed-in account to continue:',
+      password: 'Your Account Password (currently signed-in)',
+      totpCode: 'Your 2FA Code (if enabled)',
       submit: 'Verify & Continue',
-      failed: 'Verification failed. Check your password or 2FA code.',
+      failed: 'Verification failed. Check your account password or 2FA code.',
     },
     force2fa: {
       title: 'Two-Factor Authentication Required',
