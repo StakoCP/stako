@@ -1260,6 +1260,27 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 				}
 			}
 		}
+		if volsRaw, ok := req.Args["volumes"].([]any); ok {
+			for _, v := range volsRaw {
+				vs, _ := v.(string)
+				vs = strings.TrimSpace(vs)
+				if vs == "" {
+					continue
+				}
+				parts := strings.SplitN(vs, ":", 3)
+				if len(parts) >= 2 && strings.HasPrefix(parts[0], "/") && !dryRun {
+					hostDir := filepath.Clean(parts[0])
+					if _, err := os.Stat(hostDir); os.IsNotExist(err) {
+						_ = os.MkdirAll(hostDir, 0o777)
+						_ = os.Chmod(hostDir, 0o777)
+						if username != "" && agentproto.ValidateLinuxUsername(username) == nil {
+							_ = exec.Command("chown", username+":www-data", hostDir).Run()
+						}
+					}
+				}
+				args = append(args, "-v", vs)
+			}
+		}
 		if envMap, ok := req.Args["env"].(map[string]any); ok {
 			for k, v := range envMap {
 				if vs, ok := v.(string); ok {

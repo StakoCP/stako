@@ -167,7 +167,17 @@ func (s *Store) UpdateContainerStatus(ctx context.Context, id, status string) er
 
 func (s *Store) UpdateContainerDomainAndPorts(ctx context.Context, id string, domainID *string, ports []string) error {
 	portsJSON, _ := json.Marshal(ports)
-	_, err := s.db.ExecContext(ctx, `UPDATE containers SET domain_id=?, ports_json=? WHERE id=?`, domainID, string(portsJSON), id)
+	_, err := s.db.ExecContext(ctx, `UPDATE containers SET domain_id=?, ports=? WHERE id=?`, domainID, string(portsJSON), id)
+	return err
+}
+
+func (s *Store) UpdateContainerConfig(ctx context.Context, id string, ports, volumes []string, envEnc, cpuLimit string, memoryMB int) error {
+	portsJSON, _ := json.Marshal(ports)
+	volsJSON, _ := json.Marshal(volumes)
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE containers SET ports=?, volumes=?, env_enc=?, cpu_limit=?, memory_mb=? WHERE id=?`,
+		string(portsJSON), string(volsJSON), envEnc, cpuLimit, memoryMB, id,
+	)
 	return err
 }
 

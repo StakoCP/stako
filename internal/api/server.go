@@ -207,6 +207,7 @@ func (s *Server) Handler() http.Handler {
 	// Docker Rootless (7.4)
 	mux.HandleFunc("GET /api/v1/docker/containers", s.requireAuth(s.handleListContainers))
 	mux.HandleFunc("POST /api/v1/docker/containers", s.requireAuth(s.handleCreateContainer))
+	mux.HandleFunc("PATCH /api/v1/docker/containers/{id}", s.requireAuth(s.handleUpdateContainer))
 	mux.HandleFunc("POST /api/v1/docker/containers/{id}/start", s.requireAuth(s.handleContainerAction("start")))
 	mux.HandleFunc("POST /api/v1/docker/containers/{id}/stop", s.requireAuth(s.handleContainerAction("stop")))
 	mux.HandleFunc("POST /api/v1/docker/containers/{id}/restart", s.requireAuth(s.handleContainerAction("restart")))

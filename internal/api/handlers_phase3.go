@@ -163,6 +163,10 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, http.StatusForbidden, "forbidden", "Container security policy violation", err.Error())
 		return
 	}
+	if err := validateContainerVolumes(req.Volumes, owner.Username, ac.User.Role == "admin"); err != nil {
+		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Invalid volume mount", err.Error())
+		return
+	}
 	if req.Ports == nil {
 		req.Ports = []string{}
 	}
@@ -203,6 +207,7 @@ func (s *Server) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
 		"dockerfile":  c.Dockerfile,
 		"local_path":  c.LocalPath,
 		"ports":       c.Ports,
+		"volumes":     c.Volumes,
 		"cpu_limit":   c.CPULimit,
 		"memory_mb":   c.MemoryMB,
 		"env":         req.Env,
@@ -451,6 +456,134 @@ func (s *Server) handleConnectContainerDomain(w http.ResponseWriter, r *http.Req
 	})
 }
 
+func validateContainerVolumes(volumes []string, ownerUsername string, isAdmin bool) error {
+	for _, v := range volumes {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		if strings.Contains(v, "..") || strings.ContainsAny(v, " \t\n\r;&|$`\\\"'<>") {
+			return fmt.Errorf("invalid characters in volume %q", v)
+		}
+		parts := strings.Split(v, ":")
+		if len(parts) < 2 || len(parts) > 3 {
+			return fmt.Errorf("volume %q must be host_or_name:container_path[:ro|rw]", v)
+		}
+		hostPart := strings.TrimSpace(parts[0])
+		contPart := strings.TrimSpace(parts[1])
+		if hostPart == "" || !strings.HasPrefix(contPart, "/") {
+			return fmt.Errorf("volume %q requires non-empty host/volume and absolute container path", v)
+		}
+		if !isAdmin && strings.HasPrefix(hostPart, "/") {
+			prefix := "/home/" + ownerUsername + "/"
+			if !strings.HasPrefix(hostPart, prefix) && hostPart != "/home/"+ownerUsername {
+				return fmt.Errorf("host volume path %q must be inside %s", hostPart, prefix)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Server) handleUpdateContainer(w http.ResponseWriter, r *http.Request) {
+	ac := GetAuth(r)
+	if ac.User.Role == "readonly" {
+		WriteProblem(w, http.StatusForbidden, "forbidden", "Forbidden", "")
+		return
+	}
+	c, err := s.store.GetContainer(r.Context(), r.PathValue("id"))
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	if !s.canAccessOwned(r, ac, c.UserID) {
+		WriteProblem(w, http.StatusForbidden, "forbidden", "Forbidden", "")
+		return
+	}
+	owner, err := s.store.GetUserByID(r.Context(), c.UserID)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	var req struct {
+		Ports    []string          `json:"ports"`
+		Volumes  []string          `json:"volumes"`
+		Env      map[string]string `json:"env"`
+		CPULimit string            `json:"cpu_limit"`
+		MemoryMB int               `json:"memory_mb"`
+		Redeploy *bool             `json:"redeploy"`
+	}
+	if err := DecodeJSON(r, &req); err != nil {
+		WriteProblem(w, http.StatusBadRequest, "validation", "Invalid request", err.Error())
+		return
+	}
+	ports := c.Ports
+	if req.Ports != nil {
+		norm, _, err := s.normalizeContainerPorts(r.Context(), req.Ports, 0)
+		if err != nil {
+			WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Invalid ports", err.Error())
+			return
+		}
+		ports = norm
+	}
+	volumes := c.Volumes
+	if req.Volumes != nil {
+		if err := validateContainerSecurity(c.Image, req.Volumes, ""); err != nil {
+			WriteProblem(w, http.StatusForbidden, "forbidden", "Container security policy violation", err.Error())
+			return
+		}
+		if err := validateContainerVolumes(req.Volumes, owner.Username, ac.User.Role == "admin"); err != nil {
+			WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Invalid volume mount", err.Error())
+			return
+		}
+		volumes = req.Volumes
+	}
+	envEnc := c.EnvEnc
+	envMap, _ := s.decryptEnvMap(c.EnvEnc)
+	if req.Env != nil {
+		_, envEnc = s.encryptEnvMap(req.Env)
+		envMap = req.Env
+	}
+	cpuLimit := c.CPULimit
+	if strings.TrimSpace(req.CPULimit) != "" {
+		cpuLimit = strings.TrimSpace(req.CPULimit)
+	}
+	memoryMB := c.MemoryMB
+	if req.MemoryMB > 0 {
+		memoryMB = req.MemoryMB
+	}
+	if err := s.store.UpdateContainerConfig(r.Context(), c.ID, ports, volumes, envEnc, cpuLimit, memoryMB); err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	c.Ports = ports
+	c.Volumes = volumes
+	c.CPULimit = cpuLimit
+	c.MemoryMB = memoryMB
+
+	var jobID *string
+	redeploy := req.Redeploy == nil || *req.Redeploy
+	if redeploy {
+		if j, err := s.jobs.Enqueue(r.Context(), "docker.run", ac.User.ID, map[string]any{
+			"username":    owner.Username,
+			"name":        c.Name,
+			"image":       c.Image,
+			"repo_url":    c.RepoURL,
+			"repo_branch": c.RepoBranch,
+			"dockerfile":  c.Dockerfile,
+			"local_path":  c.LocalPath,
+			"ports":       c.Ports,
+			"volumes":     c.Volumes,
+			"cpu_limit":   c.CPULimit,
+			"memory_mb":   c.MemoryMB,
+			"env":         envMap,
+		}); err == nil {
+			jobID = &j.ID
+		}
+	}
+	s.audit(r, ac.User, "docker.update", "container", c.ID, "success", map[string]any{"volumes": c.Volumes, "ports": c.Ports})
+	WriteJSON(w, http.StatusOK, map[string]any{"container": c, "job_id": jobID})
+}
+
 func (s *Server) handleRebuildContainer(w http.ResponseWriter, r *http.Request) {
 	ac := GetAuth(r)
 	if ac.User.Role == "readonly" {
@@ -482,6 +615,7 @@ func (s *Server) handleRebuildContainer(w http.ResponseWriter, r *http.Request) 
 		"dockerfile":  c.Dockerfile,
 		"local_path":  c.LocalPath,
 		"ports":       c.Ports,
+		"volumes":     c.Volumes,
 		"cpu_limit":   c.CPULimit,
 		"memory_mb":   c.MemoryMB,
 		"env":         envMap,

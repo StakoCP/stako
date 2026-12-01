@@ -23,6 +23,11 @@
     value: string;
   }
 
+  interface VolumeEntry {
+    hostPath: string;
+    containerPath: string;
+  }
+
   let activeTab = $state<'containers' | 'stacks'>('containers');
 
   // Containers state
@@ -75,8 +80,19 @@
   let cMemoryMb = $state(512);
   let cUserId = $state('');
   let cEnvEntries = $state<EnvEntry[]>([]);
+  let cVolumes = $state<VolumeEntry[]>([]);
   let cFormError = $state('');
   let cSaving = $state(false);
+
+  // Edit container modal
+  let editTarget = $state<Container | null>(null);
+  let eVolumes = $state<VolumeEntry[]>([]);
+  let ePorts = $state('');
+  let eCpuLimit = $state('');
+  let eMemoryMb = $state(512);
+  let eRedeploy = $state(true);
+  let eFormError = $state('');
+  let eSaving = $state(false);
 
   // Logs modal
   let logsTarget = $state<Container | null>(null);
@@ -264,6 +280,36 @@
     loadStorage();
   });
 
+  function parseVolumeEntry(spec: string): VolumeEntry {
+    const parts = spec.split(':');
+    if (parts.length <= 1) {
+      return { hostPath: spec, containerPath: '' };
+    }
+    return {
+      hostPath: parts[0],
+      containerPath: parts.slice(1).join(':'),
+    };
+  }
+
+  function serializeVolumeEntries(entries: VolumeEntry[]): string[] {
+    const out: string[] = [];
+    for (const entry of entries) {
+      const host = entry.hostPath.trim();
+      const container = entry.containerPath.trim();
+      if (host && container) {
+        out.push(`${host}:${container}`);
+      }
+    }
+    return out;
+  }
+
+  function parsePortsInput(raw: string): string[] {
+    return raw
+      .split(',')
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0);
+  }
+
   function openCreateContainer() {
     cName = '';
     cSource = 'image';
@@ -278,6 +324,7 @@
     cMemoryMb = 512;
     cUserId = auth.user?.id ?? '';
     cEnvEntries = [];
+    cVolumes = [];
     cFormError = '';
     createContainerOpen = true;
   }
@@ -288,6 +335,22 @@
 
   function removeEnvRow(idx: number) {
     cEnvEntries = cEnvEntries.filter((_, i) => i !== idx);
+  }
+
+  function addCreateVolumeRow() {
+    cVolumes = [...cVolumes, { hostPath: '', containerPath: '' }];
+  }
+
+  function removeCreateVolumeRow(idx: number) {
+    cVolumes = cVolumes.filter((_, i) => i !== idx);
+  }
+
+  function addEditVolumeRow() {
+    eVolumes = [...eVolumes, { hostPath: '', containerPath: '' }];
+  }
+
+  function removeEditVolumeRow(idx: number) {
+    eVolumes = eVolumes.filter((_, i) => i !== idx);
   }
 
   function buildEnvMap(): Record<string, string> {
@@ -304,15 +367,14 @@
     cFormError = '';
     cSaving = true;
     try {
-      const ports = cPorts
-        .split(',')
-        .map((p) => p.trim())
-        .filter((p) => p.length > 0);
+      const ports = parsePortsInput(cPorts);
+      const volumes = serializeVolumeEntries(cVolumes);
       const env = buildEnvMap();
 
       const body: Record<string, unknown> = {
         name: cName.trim(),
         ports,
+        volumes,
         memory_mb: Number(cMemoryMb) || 512,
       };
       if (cSource === 'github') {
@@ -390,6 +452,45 @@
       deleteContainerTarget = null;
     } finally {
       deletingContainer = false;
+    }
+  }
+
+  function openEditContainer(c: Container) {
+    editTarget = c;
+    eVolumes = (c.volumes ?? []).map(parseVolumeEntry);
+    ePorts = (c.ports ?? []).join(', ');
+    eCpuLimit = c.cpu_limit || '';
+    eMemoryMb = c.memory_mb || 512;
+    eRedeploy = true;
+    eFormError = '';
+  }
+
+  async function submitEditContainer(e: SubmitEvent) {
+    e.preventDefault();
+    if (!editTarget) return;
+    eFormError = '';
+    eSaving = true;
+    try {
+      const body: Record<string, unknown> = {
+        volumes: serializeVolumeEntries(eVolumes),
+        ports: parsePortsInput(ePorts),
+        memory_mb: Number(eMemoryMb) || 512,
+        redeploy: eRedeploy,
+      };
+      if (eCpuLimit.trim()) {
+        body.cpu_limit = eCpuLimit.trim();
+      }
+      const res = await api.patch<{ container: Container; job_id?: string | null }>(
+        `/docker/containers/${editTarget.id}`,
+        body
+      );
+      notifyJob(i18n.t.docker.updatedContainer, res?.job_id);
+      editTarget = null;
+      await loadContainers();
+    } catch (err) {
+      eFormError = formatApiError(err);
+    } finally {
+      eSaving = false;
     }
   }
 
@@ -553,6 +654,11 @@
                     </div>
                   {/if}
                 {/if}
+                {#if c.volumes && c.volumes.length > 0}
+                  <div class="mini-list-meta">
+                    <span class="badge" title={c.volumes.join(', ')}>{c.volumes.length} vol</span>
+                  </div>
+                {/if}
               </td>
               <td class="mono">
                 {c.image}
@@ -624,6 +730,15 @@
                     <ActionIcon name="logs" />
                   </button>
                   {#if canWrite}
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-icon"
+                      title={i18n.t.docker.editContainer}
+                      aria-label={i18n.t.docker.editContainer}
+                      onclick={() => openEditContainer(c)}
+                    >
+                      <ActionIcon name="edit" />
+                    </button>
                     <button
                       type="button"
                       class="btn btn-sm btn-icon"
@@ -1017,6 +1132,35 @@
 
     <div class="form-group">
       <div class="env-header">
+        <span class="form-label">{i18n.t.docker.volumes}</span>
+        <button type="button" class="btn btn-sm" onclick={addCreateVolumeRow}>
+          + {i18n.t.docker.addVolume}
+        </button>
+      </div>
+      <p class="form-hint">{i18n.t.docker.volumesHint}</p>
+      {#each cVolumes as vol, idx (idx)}
+        <div class="env-row">
+          <input
+            type="text"
+            class="form-control mono"
+            placeholder={i18n.t.docker.volumeHost}
+            bind:value={vol.hostPath}
+          />
+          <input
+            type="text"
+            class="form-control mono"
+            placeholder={i18n.t.docker.volumeContainer}
+            bind:value={vol.containerPath}
+          />
+          <button type="button" class="btn btn-sm btn-danger" onclick={() => removeCreateVolumeRow(idx)}>
+            ×
+          </button>
+        </div>
+      {/each}
+    </div>
+
+    <div class="form-group">
+      <div class="env-header">
         <span class="form-label">{i18n.t.docker.envVars}</span>
         <button type="button" class="btn btn-sm" onclick={addEnvRow}>
           + {i18n.t.docker.addEnv}
@@ -1249,6 +1393,105 @@
     </button>
     <button type="submit" form="proxy-form" class="btn btn-primary" disabled={pSaving || !pDomainId}>
       {pSaving ? i18n.t.common.loading : i18n.t.common.save}
+    </button>
+  {/snippet}
+</Modal>
+
+<Modal
+  open={editTarget !== null}
+  title={i18n.t.docker.editContainer}
+  size="lg"
+  onclose={() => (editTarget = null)}
+>
+  <form id="edit-container-form" onsubmit={submitEditContainer}>
+    {#if eFormError}
+      <div class="alert alert-danger" role="alert">{eFormError}</div>
+    {/if}
+
+    {#if editTarget}
+      <p class="form-hint mono">{editTarget.name}</p>
+    {/if}
+
+    <div class="form-group">
+      <div class="env-header">
+        <span class="form-label">{i18n.t.docker.volumes}</span>
+        <button type="button" class="btn btn-sm" onclick={addEditVolumeRow}>
+          + {i18n.t.docker.addVolume}
+        </button>
+      </div>
+      <p class="form-hint">{i18n.t.docker.volumesHint}</p>
+      {#each eVolumes as vol, idx (idx)}
+        <div class="env-row">
+          <input
+            type="text"
+            class="form-control mono"
+            placeholder={i18n.t.docker.volumeHost}
+            bind:value={vol.hostPath}
+          />
+          <input
+            type="text"
+            class="form-control mono"
+            placeholder={i18n.t.docker.volumeContainer}
+            bind:value={vol.containerPath}
+          />
+          <button type="button" class="btn btn-sm btn-danger" onclick={() => removeEditVolumeRow(idx)}>
+            ×
+          </button>
+        </div>
+      {/each}
+    </div>
+
+    <div class="form-group">
+      <label class="form-label" for="e-ports">{i18n.t.docker.ports}</label>
+      <input
+        id="e-ports"
+        type="text"
+        class="form-control mono"
+        bind:value={ePorts}
+        placeholder="8080 or 127.0.0.1:8080:8080"
+      />
+      <p class="form-hint">{i18n.t.docker.portsHint}</p>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="e-cpu">{i18n.t.docker.cpuLimit}</label>
+        <input
+          id="e-cpu"
+          type="text"
+          class="form-control mono"
+          bind:value={eCpuLimit}
+          placeholder="1.0"
+        />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="e-mem">{i18n.t.docker.memoryMb}</label>
+        <input
+          id="e-mem"
+          type="number"
+          class="form-control"
+          bind:value={eMemoryMb}
+          min="64"
+          step="64"
+          required
+        />
+      </div>
+    </div>
+
+    <div class="checkbox-group">
+      <label class="checkbox-row">
+        <input type="checkbox" bind:checked={eRedeploy} />
+        <span>{i18n.t.docker.redeployOnSave}</span>
+      </label>
+    </div>
+  </form>
+
+  {#snippet footer()}
+    <button type="button" class="btn" onclick={() => (editTarget = null)} disabled={eSaving}>
+      {i18n.t.common.cancel}
+    </button>
+    <button type="submit" form="edit-container-form" class="btn btn-primary" disabled={eSaving}>
+      {eSaving ? i18n.t.common.loading : i18n.t.common.save}
     </button>
   {/snippet}
 </Modal>

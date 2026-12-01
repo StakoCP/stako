@@ -2009,3 +2009,56 @@ func TestDockerStorageAndDailyMaintenance(t *testing.T) {
 		t.Fatalf("audit chain broken: valid=%v err=%v", valid, err)
 	}
 }
+
+func TestDockerPersistentVolumesAndUpdate(t *testing.T) {
+	_, st, h := setupTestServer(t)
+
+	rec := doReq(t, h, "POST", "/api/v1/auth/login", map[string]string{
+		"username": "admin", "password": "Admin-Strong-Password-123",
+	}, nil, "")
+	if rec.Code != 200 {
+		t.Fatalf("login = %d", rec.Code)
+	}
+	var loginResp struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &loginResp)
+	cookies := rec.Result().Cookies()
+	csrf := loginResp.CSRFToken
+
+	// Forbidden host system path must be blocked
+	rec = doReq(t, h, "POST", "/api/v1/docker/containers", map[string]any{
+		"name": "bad-vol", "image": "node:20-alpine", "volumes": []string{"/etc:/host-etc"},
+	}, cookies, csrf)
+	if rec.Code != 403 {
+		t.Fatalf("expected 403 for /etc bind mount, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Valid persistent upload volume
+	rec = doReq(t, h, "POST", "/api/v1/docker/containers", map[string]any{
+		"name": "app-vol", "image": "node:20-alpine", "ports": []string{"4000"},
+		"volumes": []string{"/home/admin/uploads:/app/uploads"},
+	}, cookies, csrf)
+	if rec.Code != 201 || !bytes.Contains(rec.Body.Bytes(), []byte(`"/home/admin/uploads:/app/uploads"`)) {
+		t.Fatalf("create container with volume = %d: %s", rec.Code, rec.Body.String())
+	}
+	var cResp struct {
+		Container struct {
+			ID string `json:"id"`
+		} `json:"container"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &cResp)
+
+	// Update volume mount via PATCH /api/v1/docker/containers/{id}
+	rec = doReq(t, h, "PATCH", "/api/v1/docker/containers/"+cResp.Container.ID, map[string]any{
+		"volumes":  []string{"/home/admin/media:/app/public/uploads"},
+		"redeploy": false,
+	}, cookies, csrf)
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"/home/admin/media:/app/public/uploads"`)) {
+		t.Fatalf("update container volumes = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if valid, _, _, err := st.VerifyAuditChain(context.Background()); err != nil || !valid {
+		t.Fatalf("audit chain broken: valid=%v err=%v", valid, err)
+	}
+}
