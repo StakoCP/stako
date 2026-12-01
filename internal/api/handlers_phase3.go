@@ -3,11 +3,13 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/StakoCP/stako/internal/agentproto"
 	"github.com/StakoCP/stako/internal/catalog"
@@ -1054,4 +1056,188 @@ func (s *Server) handleDeleteRabbit(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, ac.User, "rabbitmq.delete", "rabbitmq", rv.ID, "success", nil)
 	WriteJSON(w, http.StatusOK, map[string]any{"job_id": jobID})
+}
+
+// --- Docker Storage & Daily Auto-Maintenance ---
+
+type dockerMaintenancePolicy struct {
+	Enabled               bool   `json:"enabled"`
+	ScheduleHour          int    `json:"schedule_hour"`
+	PruneDanglingImages   bool   `json:"prune_dangling_images"`
+	PruneAllUnusedImages  bool   `json:"prune_all_unused_images"`
+	PruneStoppedContainers bool  `json:"prune_stopped_containers"`
+	PruneBuildCache       bool   `json:"prune_build_cache"`
+	PruneUnusedVolumes    bool   `json:"prune_unused_volumes"`
+	OlderThanHours        int    `json:"older_than_hours"`
+	LastRunAt             string `json:"last_run_at,omitempty"`
+	LastResult            string `json:"last_result,omitempty"`
+}
+
+func (s *Server) loadDockerMaintenancePolicy(ctx context.Context) dockerMaintenancePolicy {
+	pol := dockerMaintenancePolicy{
+		Enabled:                true,
+		ScheduleHour:           3,
+		PruneDanglingImages:    true,
+		PruneAllUnusedImages:   false,
+		PruneStoppedContainers: true,
+		PruneBuildCache:        true,
+		PruneUnusedVolumes:     false,
+		OlderThanHours:         24,
+	}
+	if raw, err := s.store.GetSetting(ctx, "docker_maintenance_policy"); err == nil && raw != "" {
+		_ = json.Unmarshal([]byte(raw), &pol)
+	}
+	if pol.ScheduleHour < 0 || pol.ScheduleHour > 23 {
+		pol.ScheduleHour = 3
+	}
+	if pol.OlderThanHours < 0 {
+		pol.OlderThanHours = 24
+	}
+	return pol
+}
+
+func (s *Server) saveDockerMaintenancePolicy(ctx context.Context, pol dockerMaintenancePolicy) error {
+	b, _ := json.Marshal(pol)
+	return s.store.SetSetting(ctx, "docker_maintenance_policy", string(b))
+}
+
+func (pol dockerMaintenancePolicy) toPruneArgs() map[string]any {
+	until := ""
+	if pol.OlderThanHours > 0 {
+		until = fmt.Sprintf("%dh", pol.OlderThanHours)
+	}
+	return map[string]any{
+		"prune_dangling_images":    pol.PruneDanglingImages,
+		"prune_all_unused_images":  pol.PruneAllUnusedImages,
+		"prune_stopped_containers": pol.PruneStoppedContainers,
+		"prune_build_cache":        pol.PruneBuildCache,
+		"prune_unused_volumes":     pol.PruneUnusedVolumes,
+		"until":                    until,
+	}
+}
+
+func (s *Server) startDockerMaintenanceLoop() {
+	ticker := time.NewTicker(15 * time.Minute)
+	defer ticker.Stop()
+	// Run initial check shortly after startup
+	time.Sleep(30 * time.Second)
+	for {
+		s.checkAndRunDockerMaintenance(context.Background())
+		<-ticker.C
+	}
+}
+
+func (s *Server) checkAndRunDockerMaintenance(ctx context.Context) {
+	if s.store == nil || s.jobs == nil {
+		return
+	}
+	pol := s.loadDockerMaintenancePolicy(ctx)
+	if !pol.Enabled {
+		return
+	}
+	now := time.Now()
+	today := now.Format("2006-01-02")
+	if len(pol.LastRunAt) >= 10 && pol.LastRunAt[:10] == today {
+		return
+	}
+	if now.Hour() < pol.ScheduleHour {
+		return
+	}
+	j, err := s.jobs.Enqueue(ctx, "docker.prune", "system", pol.toPruneArgs())
+	pol.LastRunAt = now.UTC().Format(time.RFC3339)
+	if err != nil {
+		pol.LastResult = "enqueue failed: " + err.Error()
+	} else {
+		pol.LastResult = "scheduled job " + j.ID
+	}
+	_ = s.saveDockerMaintenancePolicy(ctx, pol)
+}
+
+func (s *Server) handleGetDockerStorage(w http.ResponseWriter, r *http.Request) {
+	ac := GetAuth(r)
+	if ac.User.Role != "admin" {
+		WriteProblem(w, http.StatusForbidden, "forbidden", "Admin only", "")
+		return
+	}
+	pol := s.loadDockerMaintenancePolicy(r.Context())
+	var df any = []any{}
+	if s.agent != nil {
+		if res, err := s.agent.Call(r.Context(), agentproto.CmdDockerSystemDF, map[string]any{}); err == nil && res.OK {
+			if items, ok := res.Data["items"]; ok {
+				df = items
+			}
+		}
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{
+		"items":  df,
+		"policy": pol,
+	})
+}
+
+func (s *Server) handleSetDockerMaintenance(w http.ResponseWriter, r *http.Request) {
+	ac := GetAuth(r)
+	if ac.User.Role != "admin" {
+		WriteProblem(w, http.StatusForbidden, "forbidden", "Admin only", "")
+		return
+	}
+	var req struct {
+		Enabled                bool `json:"enabled"`
+		ScheduleHour           int  `json:"schedule_hour"`
+		PruneDanglingImages    bool `json:"prune_dangling_images"`
+		PruneAllUnusedImages   bool `json:"prune_all_unused_images"`
+		PruneStoppedContainers bool `json:"prune_stopped_containers"`
+		PruneBuildCache        bool `json:"prune_build_cache"`
+		PruneUnusedVolumes     bool `json:"prune_unused_volumes"`
+		OlderThanHours         int  `json:"older_than_hours"`
+	}
+	if err := DecodeJSON(r, &req); err != nil {
+		WriteProblem(w, http.StatusBadRequest, "validation", "Invalid request", err.Error())
+		return
+	}
+	if req.ScheduleHour < 0 || req.ScheduleHour > 23 {
+		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "schedule_hour must be 0..23", "")
+		return
+	}
+	if req.OlderThanHours < 0 {
+		req.OlderThanHours = 0
+	}
+	prev := s.loadDockerMaintenancePolicy(r.Context())
+	pol := dockerMaintenancePolicy{
+		Enabled:                req.Enabled,
+		ScheduleHour:           req.ScheduleHour,
+		PruneDanglingImages:    req.PruneDanglingImages,
+		PruneAllUnusedImages:   req.PruneAllUnusedImages,
+		PruneStoppedContainers: req.PruneStoppedContainers,
+		PruneBuildCache:        req.PruneBuildCache,
+		PruneUnusedVolumes:     req.PruneUnusedVolumes,
+		OlderThanHours:         req.OlderThanHours,
+		LastRunAt:              prev.LastRunAt,
+		LastResult:             prev.LastResult,
+	}
+	if err := s.saveDockerMaintenancePolicy(r.Context(), pol); err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	s.audit(r, ac.User, "docker.maintenance_update", "docker", "maintenance", "success", map[string]any{
+		"enabled": pol.Enabled, "schedule_hour": pol.ScheduleHour,
+	})
+	WriteJSON(w, http.StatusOK, pol)
+}
+
+func (s *Server) handlePruneDocker(w http.ResponseWriter, r *http.Request) {
+	ac := GetAuth(r)
+	if ac.User.Role != "admin" {
+		WriteProblem(w, http.StatusForbidden, "forbidden", "Admin only", "")
+		return
+	}
+	pol := s.loadDockerMaintenancePolicy(r.Context())
+	var jobID *string
+	if j, err := s.jobs.Enqueue(r.Context(), "docker.prune", ac.User.ID, pol.toPruneArgs()); err == nil {
+		jobID = &j.ID
+		pol.LastRunAt = time.Now().UTC().Format(time.RFC3339)
+		pol.LastResult = "manual job " + j.ID
+		_ = s.saveDockerMaintenancePolicy(r.Context(), pol)
+	}
+	s.audit(r, ac.User, "docker.prune", "docker", "system", "success", nil)
+	WriteJSON(w, http.StatusOK, map[string]any{"job_id": jobID, "policy": pol})
 }

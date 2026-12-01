@@ -142,6 +142,8 @@ func (q *Queue) runOne(ctx context.Context, id string) {
 		cmd = agentproto.CmdDockerAction
 	case "docker.compose":
 		cmd = agentproto.CmdDockerCompose
+	case "docker.prune":
+		cmd = agentproto.CmdDockerPrune
 	case "catalog.install":
 		cmd = agentproto.CmdCatalogInstall
 	case "catalog.uninstall":

@@ -70,6 +70,7 @@ func NewServer(cfg Config) *Server {
 				}
 			}
 		}
+		go s.startDockerMaintenanceLoop()
 	}
 	return s
 }
@@ -216,6 +217,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/docker/stacks", s.requireAuth(s.handleListComposeStacks))
 	mux.HandleFunc("POST /api/v1/docker/stacks", s.requireAuth(s.handleCreateComposeStack))
 	mux.HandleFunc("DELETE /api/v1/docker/stacks/{id}", s.requireAuth(s.handleDeleteComposeStack))
+	mux.HandleFunc("GET /api/v1/docker/storage", s.requireAuth(s.handleGetDockerStorage))
+	mux.HandleFunc("PUT /api/v1/docker/maintenance", s.requireAuth(s.handleSetDockerMaintenance))
+	mux.HandleFunc("POST /api/v1/docker/prune", s.requireAuth(s.handlePruneDocker))
 
 	// App Installer Catalog (7.11)
 	mux.HandleFunc("GET /api/v1/catalog", s.requireAuth(s.handleListCatalog))

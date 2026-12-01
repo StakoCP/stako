@@ -8,7 +8,15 @@
   import { formatDateTime } from '../lib/format';
   import { fmt, i18n } from '../lib/i18n.svelte';
   import { toast } from '../lib/toast.svelte';
-  import type { ComposeStack, Container, Domain, PaginatedResponse, User } from '../lib/types';
+  import type {
+    ComposeStack,
+    Container,
+    DockerMaintenancePolicy,
+    DockerStorageItem,
+    Domain,
+    PaginatedResponse,
+    User,
+  } from '../lib/types';
 
   interface EnvEntry {
     key: string;
@@ -34,6 +42,23 @@
 
   let canWrite = $derived(auth.user?.role !== 'readonly');
   let canSelectOwner = $derived(auth.user?.role === 'admin' || auth.user?.role === 'reseller');
+  let isAdmin = $derived(auth.user?.role === 'admin');
+
+  // Docker storage & daily auto-maintenance (admin-only)
+  let storageItems = $state<DockerStorageItem[]>([]);
+  let loadingStorage = $state(false);
+  let savingPolicy = $state(false);
+  let pruning = $state(false);
+  let policy = $state<DockerMaintenancePolicy>({
+    enabled: false,
+    schedule_hour: 3,
+    prune_dangling_images: true,
+    prune_all_unused_images: false,
+    prune_stopped_containers: true,
+    prune_build_cache: true,
+    prune_unused_volumes: false,
+    older_than_hours: 24,
+  });
 
   // Create container modal
   let createContainerOpen = $state(false);
@@ -164,11 +189,66 @@
     }
   }
 
+  async function loadStorage() {
+    if (!isAdmin) return;
+    loadingStorage = true;
+    try {
+      const res = await api.get<{ items: DockerStorageItem[]; policy: DockerMaintenancePolicy }>('/docker/storage');
+      storageItems = res.items ?? [];
+      if (res.policy) {
+        policy = res.policy;
+      }
+    } catch (err) {
+      toast.error(formatApiError(err));
+    } finally {
+      loadingStorage = false;
+    }
+  }
+
+  async function saveMaintenancePolicy(e: SubmitEvent) {
+    e.preventDefault();
+    savingPolicy = true;
+    try {
+      const res = await api.put<DockerMaintenancePolicy>('/docker/maintenance', {
+        enabled: policy.enabled,
+        schedule_hour: Number(policy.schedule_hour),
+        prune_dangling_images: policy.prune_dangling_images,
+        prune_all_unused_images: policy.prune_all_unused_images,
+        prune_stopped_containers: policy.prune_stopped_containers,
+        prune_build_cache: policy.prune_build_cache,
+        prune_unused_volumes: policy.prune_unused_volumes,
+        older_than_hours: Number(policy.older_than_hours),
+      });
+      policy = res;
+      toast.success(i18n.t.docker.policySaved);
+    } catch (err) {
+      toast.error(formatApiError(err));
+    } finally {
+      savingPolicy = false;
+    }
+  }
+
+  async function runPruneNow() {
+    pruning = true;
+    try {
+      const res = await api.post<{ job_id?: string | null; policy?: DockerMaintenancePolicy }>('/docker/prune');
+      if (res.policy) {
+        policy = res.policy;
+      }
+      notifyJob(i18n.t.docker.pruneStarted, res.job_id);
+    } catch (err) {
+      toast.error(formatApiError(err));
+    } finally {
+      pruning = false;
+    }
+  }
+
   onMount(() => {
     loadContainers();
     loadStacks();
     loadDomains();
     loadUsers();
+    loadStorage();
   });
 
   function openCreateContainer() {
@@ -623,6 +703,127 @@
         {/if}
       </tbody>
     </table>
+  </div>
+{/if}
+
+{#if isAdmin}
+  <div class="card">
+    <div class="toolbar">
+      <div>
+        <h2 class="card-title">{i18n.t.docker.storageTitle}</h2>
+        <p class="page-subtitle">{i18n.t.docker.storageSubtitle}</p>
+      </div>
+      <button type="button" class="btn btn-sm" onclick={loadStorage} disabled={loadingStorage}>
+        {i18n.t.common.refresh}
+      </button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>{i18n.t.docker.storageType}</th>
+            <th>{i18n.t.docker.storageTotal}</th>
+            <th>{i18n.t.docker.storageActive}</th>
+            <th>{i18n.t.docker.storageSize}</th>
+            <th>{i18n.t.docker.storageReclaimable}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#if loadingStorage && storageItems.length === 0}
+            <tr><td colspan="5" class="empty-state">{i18n.t.common.loading}</td></tr>
+          {:else if storageItems.length === 0}
+            <tr><td colspan="5" class="empty-state">{i18n.t.common.noData}</td></tr>
+          {:else}
+            {#each storageItems as item (item.Type)}
+              <tr>
+                <td><strong>{item.Type}</strong></td>
+                <td class="mono">{item.TotalCount}</td>
+                <td class="mono">{item.Active}</td>
+                <td class="mono">{item.Size}</td>
+                <td class="mono">{item.Reclaimable}</td>
+              </tr>
+            {/each}
+          {/if}
+        </tbody>
+      </table>
+    </div>
+
+    <form onsubmit={saveMaintenancePolicy}>
+      <div class="form-group">
+        <label class="checkbox-row">
+          <input type="checkbox" bind:checked={policy.enabled} disabled={loadingStorage} />
+          <span><strong>{i18n.t.docker.autoMaintenance}</strong></span>
+        </label>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="dm-schedule-hour">{i18n.t.docker.scheduleHour}</label>
+          <select id="dm-schedule-hour" class="form-control" bind:value={policy.schedule_hour} disabled={loadingStorage}>
+            {#each Array.from({ length: 24 }, (_, h) => h) as h (h)}
+              <option value={h}>{String(h).padStart(2, '0')}:00</option>
+            {/each}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="dm-older-than">{i18n.t.docker.olderThanHours}</label>
+          <select id="dm-older-than" class="form-control" bind:value={policy.older_than_hours} disabled={loadingStorage}>
+            <option value={0}>0</option>
+            <option value={24}>24</option>
+            <option value={72}>72</option>
+            <option value={168}>168</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <div class="checkbox-group">
+          <label class="checkbox-row">
+            <input type="checkbox" bind:checked={policy.prune_dangling_images} disabled={loadingStorage} />
+            <span>{i18n.t.docker.pruneDangling}</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" bind:checked={policy.prune_all_unused_images} disabled={loadingStorage} />
+            <span>{i18n.t.docker.pruneAllImages}</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" bind:checked={policy.prune_stopped_containers} disabled={loadingStorage} />
+            <span>{i18n.t.docker.pruneContainers}</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" bind:checked={policy.prune_build_cache} disabled={loadingStorage} />
+            <span>{i18n.t.docker.pruneBuildCache}</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" bind:checked={policy.prune_unused_volumes} disabled={loadingStorage} />
+            <span>{i18n.t.docker.pruneVolumes}</span>
+          </label>
+        </div>
+      </div>
+
+      {#if policy.last_run_at || policy.last_result}
+        <p class="form-hint">
+          {i18n.t.docker.lastRun}:
+          {#if policy.last_run_at}
+            {formatDateTime(policy.last_run_at, i18n.locale === 'id' ? 'id-ID' : 'en-US')}
+          {/if}
+          {#if policy.last_result}
+            — <span class="mono">{policy.last_result}</span>
+          {/if}
+        </p>
+      {/if}
+
+      <div class="table-actions">
+        <button type="submit" class="btn btn-primary" disabled={savingPolicy || loadingStorage}>
+          {i18n.t.docker.savePolicy}
+        </button>
+        <button type="button" class="btn btn-danger" onclick={runPruneNow} disabled={pruning || loadingStorage}>
+          {i18n.t.docker.cleanNow}
+        </button>
+      </div>
+    </form>
   </div>
 {/if}
 

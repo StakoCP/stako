@@ -1298,6 +1298,89 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		}
 		return runDockerUser(resp, dryRun, logger, username, "compose", "-p", name, "up", "-d")
 
+	case agentproto.CmdDockerSystemDF:
+		if dryRun {
+			resp.OK = true
+			resp.Data = map[string]any{
+				"items": []map[string]any{
+					{"Type": "Images", "TotalCount": "4", "Active": "2", "Size": "1.42GB", "Reclaimable": "620MB (43%)"},
+					{"Type": "Containers", "TotalCount": "3", "Active": "2", "Size": "45MB", "Reclaimable": "12MB (26%)"},
+					{"Type": "Local Volumes", "TotalCount": "2", "Active": "1", "Size": "180MB", "Reclaimable": "80MB (44%)"},
+					{"Type": "Build Cache", "TotalCount": "12", "Active": "0", "Size": "840MB", "Reclaimable": "840MB (100%)"},
+				},
+			}
+			return resp
+		}
+		out, err := exec.Command("docker", "system", "df", "--format", "{{json .}}").Output()
+		if err != nil {
+			resp.Error = err.Error()
+			return resp
+		}
+		var items []map[string]any
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			var m map[string]any
+			if json.Unmarshal([]byte(line), &m) == nil {
+				items = append(items, m)
+			}
+		}
+		if items == nil {
+			items = []map[string]any{}
+		}
+		resp.OK = true
+		resp.Data = map[string]any{"items": items}
+		return resp
+
+	case agentproto.CmdDockerPrune:
+		pruneDangling, _ := req.Args["prune_dangling_images"].(bool)
+		pruneAllImages, _ := req.Args["prune_all_unused_images"].(bool)
+		pruneContainers, _ := req.Args["prune_stopped_containers"].(bool)
+		pruneCache, _ := req.Args["prune_build_cache"].(bool)
+		pruneVolumes, _ := req.Args["prune_unused_volumes"].(bool)
+		until, _ := req.Args["until"].(string)
+		if dryRun {
+			return runExec(resp, true, logger, "docker", "system", "prune", "-f")
+		}
+		var outputs []string
+		if pruneContainers {
+			if out, err := exec.Command("docker", "container", "prune", "-f").CombinedOutput(); err == nil {
+				outputs = append(outputs, "containers: "+strings.TrimSpace(string(out)))
+			}
+		}
+		if pruneAllImages || pruneDangling {
+			args := []string{"image", "prune", "-f"}
+			if pruneAllImages {
+				args = append(args, "-a")
+			}
+			if until != "" {
+				args = append(args, "--filter", "until="+until)
+			}
+			if out, err := exec.Command("docker", args...).CombinedOutput(); err == nil {
+				outputs = append(outputs, "images: "+strings.TrimSpace(string(out)))
+			}
+		}
+		if pruneCache {
+			args := []string{"builder", "prune", "-f"}
+			if until != "" {
+				args = append(args, "--filter", "until="+until)
+			}
+			if out, err := exec.Command("docker", args...).CombinedOutput(); err == nil {
+				outputs = append(outputs, "build_cache: "+strings.TrimSpace(string(out)))
+			}
+		}
+		if pruneVolumes {
+			if out, err := exec.Command("docker", "volume", "prune", "-f").CombinedOutput(); err == nil {
+				outputs = append(outputs, "volumes: "+strings.TrimSpace(string(out)))
+			}
+		}
+		_ = exec.Command("docker", "network", "prune", "-f").Run()
+		resp.OK = true
+		resp.Output = strings.Join(outputs, "\n")
+		return resp
+
 	case agentproto.CmdCatalogInstall:
 		slug, _ := req.Args["app_slug"].(string)
 		domain, _ := req.Args["domain"].(string)

@@ -47,6 +47,8 @@ const (
 	CmdDockerAction    = "docker.action"
 	CmdDockerLogs      = "docker.logs"
 	CmdDockerCompose   = "docker.compose"
+	CmdDockerSystemDF  = "docker.system_df"
+	CmdDockerPrune     = "docker.prune"
 	CmdCatalogInstall  = "catalog.install"
 	CmdCatalogUninstall = "catalog.uninstall"
 	CmdRedisCreate     = "redis.create"

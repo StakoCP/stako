@@ -400,6 +400,27 @@ export interface ComposeStack {
   created_at: string;
 }
 
+export interface DockerStorageItem {
+  Type: string;
+  TotalCount: string;
+  Active: string;
+  Size: string;
+  Reclaimable: string;
+}
+
+export interface DockerMaintenancePolicy {
+  enabled: boolean;
+  schedule_hour: number;
+  prune_dangling_images: boolean;
+  prune_all_unused_images: boolean;
+  prune_stopped_containers: boolean;
+  prune_build_cache: boolean;
+  prune_unused_volumes: boolean;
+  older_than_hours: number;
+  last_run_at?: string;
+  last_result?: string;
+}
+
 export type CatalogAppType = 'php' | 'docker';
 
 export interface CatalogApp {

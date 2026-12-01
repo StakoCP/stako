@@ -1964,3 +1964,48 @@ func TestMultiContainerSameInternalPortNginxProxy(t *testing.T) {
 		t.Fatalf("audit chain broken: valid=%v err=%v", valid, err)
 	}
 }
+
+func TestDockerStorageAndDailyMaintenance(t *testing.T) {
+	_, st, h := setupTestServer(t)
+
+	rec := doReq(t, h, "POST", "/api/v1/auth/login", map[string]string{
+		"username": "admin", "password": "Admin-Strong-Password-123",
+	}, nil, "")
+	if rec.Code != 200 {
+		t.Fatalf("login = %d", rec.Code)
+	}
+	var loginResp struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &loginResp)
+	cookies := rec.Result().Cookies()
+	csrf := loginResp.CSRFToken
+
+	rec = doReq(t, h, "GET", "/api/v1/docker/storage", nil, cookies, "")
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"schedule_hour":3`)) {
+		t.Fatalf("get docker storage = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doReq(t, h, "PUT", "/api/v1/docker/maintenance", map[string]any{
+		"enabled":                  true,
+		"schedule_hour":            4,
+		"prune_dangling_images":    true,
+		"prune_all_unused_images":  true,
+		"prune_stopped_containers": true,
+		"prune_build_cache":        true,
+		"prune_unused_volumes":     false,
+		"older_than_hours":         48,
+	}, cookies, csrf)
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"schedule_hour":4`)) {
+		t.Fatalf("set docker maintenance = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doReq(t, h, "POST", "/api/v1/docker/prune", nil, cookies, csrf)
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"job_id"`)) {
+		t.Fatalf("prune docker = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if valid, _, _, err := st.VerifyAuditChain(context.Background()); err != nil || !valid {
+		t.Fatalf("audit chain broken: valid=%v err=%v", valid, err)
+	}
+}
