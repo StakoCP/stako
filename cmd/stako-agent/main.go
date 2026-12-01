@@ -2749,16 +2749,32 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 			_ = os.Chmod(keyFile, 0o600)
 		}
 	}
+	// Ensure /etc/proftpd/proftpd.conf includes /etc/proftpd/conf.d/
+	if mainBytes, err := os.ReadFile("/etc/proftpd/proftpd.conf"); err == nil {
+		mainStr := string(mainBytes)
+		if strings.Contains(mainStr, "#Include /etc/proftpd/conf.d/") {
+			mainStr = strings.ReplaceAll(mainStr, "#Include /etc/proftpd/conf.d/", "Include /etc/proftpd/conf.d/")
+			_ = os.WriteFile("/etc/proftpd/proftpd.conf", []byte(mainStr), 0o644)
+			needRestart = true
+		} else if !strings.Contains(mainStr, "/etc/proftpd/conf.d/") {
+			mainStr = strings.TrimRight(mainStr, "\n") + "\nInclude /etc/proftpd/conf.d/*.conf\n"
+			_ = os.WriteFile("/etc/proftpd/proftpd.conf", []byte(mainStr), 0o644)
+			needRestart = true
+		}
+	}
 	_ = os.MkdirAll(confDir, 0o755)
-	cfg := "# Managed by Stako Panel\nDefaultRoot ~\nRequireValidShell off\nPassivePorts 30000 30500\n"
+	var cfgB strings.Builder
+	cfgB.WriteString("# Managed by Stako Panel\n<Global>\n  DefaultRoot ~\n  RequireValidShell off\n  PassivePorts 30000 30500\n")
 	if pubIP := detectPublicIP("https://api.ipify.org"); pubIP != "" {
-		cfg += "MasqueradeAddress " + pubIP + "\n"
+		cfgB.WriteString("  MasqueradeAddress " + pubIP + "\n")
 	}
 	if _, err := os.Stat(certFile); err == nil {
 		if _, err := os.Stat(keyFile); err == nil {
-			cfg += fmt.Sprintf("<IfModule mod_tls.c>\n  TLSEngine on\n  TLSLog /var/log/proftpd/tls.log\n  TLSProtocol TLSv1.2 TLSv1.3\n  TLSRSACertificateFile %s\n  TLSRSACertificateKeyFile %s\n  TLSOptions NoCertRequest EnableDiags\n  TLSRequired off\n</IfModule>\n", certFile, keyFile)
+			cfgB.WriteString(fmt.Sprintf("  <IfModule mod_tls.c>\n    TLSEngine on\n    TLSLog /var/log/proftpd/tls.log\n    TLSProtocol TLSv1.2 TLSv1.3\n    TLSRSACertificateFile %s\n    TLSRSACertificateKeyFile %s\n    TLSOptions NoCertRequest EnableDiags\n    TLSRequired off\n  </IfModule>\n", certFile, keyFile))
 		}
 	}
+	cfgB.WriteString("</Global>\n")
+	cfg := cfgB.String()
 	p := filepath.Join(confDir, "stako.conf")
 	if b, err := os.ReadFile(p); err != nil || string(b) != cfg {
 		if err := os.WriteFile(p, []byte(cfg), 0o644); err != nil {
@@ -2768,8 +2784,10 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 		needRestart = true
 	}
 	if needRestart {
-		_ = exec.Command("systemctl", "enable", "--now", "proftpd").Run()
-		_ = exec.Command("systemctl", "reload-or-restart", "proftpd").Run()
+		_ = exec.Command("systemctl", "enable", "proftpd").Run()
+		if err := exec.Command("systemctl", "restart", "proftpd").Run(); err != nil {
+			logger.Warn("restart proftpd failed", "err", err)
+		}
 	}
 }
 
