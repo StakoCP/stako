@@ -1474,6 +1474,15 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			r = runExec(resp, false, logger, "curl", "-fsSL",
 				"https://github.com/vrana/adminer/releases/download/v4.8.1/adminer-4.8.1.php",
 				"-o", filepath.Join(docroot, "index.php"))
+		case "flarum":
+			r = runExec(resp, false, logger, "bash", "-c",
+				fmt.Sprintf("composer create-project flarum/flarum %q --no-interaction", docroot))
+		case "opencart":
+			r = runExec(resp, false, logger, "bash", "-c",
+				fmt.Sprintf("tmp=$(mktemp -d) && curl -fsSL https://github.com/opencart/opencart/releases/download/4.0.2.3/opencart-4.0.2.3.zip -o \"$tmp/oc.zip\" && unzip -q \"$tmp/oc.zip\" -d \"$tmp/ext\" && cp -a \"$tmp/ext/upload/.\" %q/ && rm -rf \"$tmp\"", docroot))
+		case "moodle":
+			r = runExec(resp, false, logger, "bash", "-c",
+				fmt.Sprintf("curl -fsSL https://download.moodle.org/download.php/direct/stable405/moodle-latest-405.tgz | tar -xz --strip-components=1 -C %q", docroot))
 		default:
 			if err := os.WriteFile(filepath.Join(docroot, "index.php"), []byte("<?php echo 'Stako "+appDef.Name+" ready';\n"), 0o644); err != nil {
 				resp.Error = err.Error()
@@ -1483,7 +1492,7 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		}
 		if username != "" {
 			if err := agentproto.ValidateLinuxUsername(username); err == nil {
-				_ = exec.Command("chown", "-R", username+":"+username, docroot).Run()
+				ensureDocrootPermissions(username, docroot)
 			}
 		}
 		return r
