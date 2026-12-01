@@ -835,7 +835,7 @@
 {/if}
 
 {#if isAdmin}
-  <div class="card">
+  <div class="card mt-4">
     <div class="toolbar">
       <div>
         <h2 class="card-title">{i18n.t.docker.storageTitle}</h2>
