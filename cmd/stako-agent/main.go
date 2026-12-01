@@ -1111,7 +1111,12 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		_ = exec.Command("nft", "flush", "table", "inet", "stako").Run()
 		r := runExec(resp, false, logger, "nft", "-f", "/etc/nftables.d/stako.nft")
 		if r.OK {
-			_ = exec.Command("systemctl", "restart", "nftables").Run()
+			// Ensure Docker's iptables chains still exist if Docker is running
+			if out, err := exec.Command("systemctl", "is-active", "docker").Output(); err == nil && strings.TrimSpace(string(out)) == "active" {
+				if exec.Command("iptables", "-t", "nat", "-L", "DOCKER", "-n").Run() != nil {
+					_ = exec.Command("systemctl", "restart", "docker").Run()
+				}
+			}
 		}
 		return r
 
@@ -1229,6 +1234,15 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			dfPath := filepath.Join(buildDir, dockerfile)
 			if r := runDockerUser(resp, false, logger, username, "build", "--network=host", "-t", image, "-f", dfPath, buildDir); !r.OK {
 				return r
+			}
+			_ = runDockerUser(agentproto.Response{}, false, logger, username, "rm", "-f", name)
+		}
+		// Ensure Docker's NAT chain exists if system docker is active (nftables flush ruleset can wipe it)
+		if !dryRun {
+			if out, err := exec.Command("systemctl", "is-active", "docker").Output(); err == nil && strings.TrimSpace(string(out)) == "active" {
+				if exec.Command("iptables", "-t", "nat", "-L", "DOCKER", "-n").Run() != nil {
+					_ = exec.Command("systemctl", "restart", "docker").Run()
+				}
 			}
 			_ = runDockerUser(agentproto.Response{}, false, logger, username, "rm", "-f", name)
 		}
