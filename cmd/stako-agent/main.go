@@ -2788,7 +2788,7 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 	}
 	if _, err := os.Stat(certFile); err == nil {
 		if _, err := os.Stat(keyFile); err == nil {
-			cfgB.WriteString(fmt.Sprintf("  <IfModule mod_tls.c>\n    TLSEngine on\n    TLSLog /var/log/proftpd/tls.log\n    TLSProtocol TLSv1.2 TLSv1.3\n    TLSRSACertificateFile %s\n    TLSRSACertificateKeyFile %s\n    TLSOptions NoCertRequest EnableDiags\n    TLSRequired off\n  </IfModule>\n", certFile, keyFile))
+			cfgB.WriteString(fmt.Sprintf("  <IfModule mod_tls.c>\n    TLSEngine on\n    TLSLog /var/log/proftpd/tls.log\n    TLSProtocol TLSv1.2 TLSv1.3\n    TLSRSACertificateFile %s\n    TLSRSACertificateKeyFile %s\n    TLSVerifyClient off\n    TLSRequired off\n  </IfModule>\n", certFile, keyFile))
 		}
 	}
 	cfgB.WriteString("</Global>\n")
