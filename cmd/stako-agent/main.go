@@ -1200,10 +1200,10 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 				return resp
 			}
 			dfPath := filepath.Join(localPath, dockerfile)
-			if r := runExec(resp, false, logger, "sudo", "-u", username, "docker", "build", "-t", image, "-f", dfPath, localPath); !r.OK {
+			if r := runDockerUser(resp, false, logger, username, "build", "-t", image, "-f", dfPath, localPath); !r.OK {
 				return r
 			}
-			_ = exec.Command("sudo", "-u", username, "docker", "rm", "-f", name).Run()
+			_ = runDockerUser(agentproto.Response{}, false, logger, username, "rm", "-f", name)
 		} else if repoURL != "" {
 			buildDir := fmt.Sprintf("/home/%s/.stako-docker/%s", username, name)
 			if dryRun {
@@ -1227,12 +1227,12 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 				}
 			}
 			dfPath := filepath.Join(buildDir, dockerfile)
-			if r := runExec(resp, false, logger, "sudo", "-u", username, "docker", "build", "-t", image, "-f", dfPath, buildDir); !r.OK {
+			if r := runDockerUser(resp, false, logger, username, "build", "-t", image, "-f", dfPath, buildDir); !r.OK {
 				return r
 			}
-			_ = exec.Command("sudo", "-u", username, "docker", "rm", "-f", name).Run()
+			_ = runDockerUser(agentproto.Response{}, false, logger, username, "rm", "-f", name)
 		}
-		args := []string{"-u", username, "docker", "run", "-d", "--name", name, "--restart", "unless-stopped", "--security-opt", "no-new-privileges", "--cap-drop=ALL"}
+		args := []string{"run", "-d", "--name", name, "--restart", "unless-stopped", "--security-opt", "no-new-privileges", "--cap-drop=ALL"}
 		if cpuLimit != "" {
 			args = append(args, "--cpus", cpuLimit)
 		}
@@ -1254,7 +1254,7 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			}
 		}
 		args = append(args, image)
-		return runExec(resp, dryRun, logger, "sudo", args...)
+		return runDockerUser(resp, dryRun, logger, username, args...)
 
 	case agentproto.CmdDockerAction:
 		username, _ := req.Args["username"].(string)
@@ -1262,9 +1262,9 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		action, _ := req.Args["action"].(string)
 		switch action {
 		case "start", "stop", "restart":
-			return runExec(resp, dryRun, logger, "sudo", "-u", username, "docker", action, name)
+			return runDockerUser(resp, dryRun, logger, username, action, name)
 		case "delete":
-			return runExec(resp, dryRun, logger, "sudo", "-u", username, "docker", "rm", "-f", name)
+			return runDockerUser(resp, dryRun, logger, username, "rm", "-f", name)
 		default:
 			resp.Error = "invalid docker action"
 			return resp
@@ -1273,16 +1273,16 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 	case agentproto.CmdDockerLogs:
 		username, _ := req.Args["username"].(string)
 		name, _ := req.Args["name"].(string)
-		return runExec(resp, dryRun, logger, "sudo", "-u", username, "docker", "logs", "--tail", "100", name)
+		return runDockerUser(resp, dryRun, logger, username, "logs", "--tail", "100", name)
 
 	case agentproto.CmdDockerCompose:
 		username, _ := req.Args["username"].(string)
 		name, _ := req.Args["name"].(string)
 		action, _ := req.Args["action"].(string)
 		if action == "down" {
-			return runExec(resp, dryRun, logger, "sudo", "-u", username, "docker", "compose", "-p", name, "down")
+			return runDockerUser(resp, dryRun, logger, username, "compose", "-p", name, "down")
 		}
-		return runExec(resp, dryRun, logger, "sudo", "-u", username, "docker", "compose", "-p", name, "up", "-d")
+		return runDockerUser(resp, dryRun, logger, username, "compose", "-p", name, "up", "-d")
 
 	case agentproto.CmdCatalogInstall:
 		slug, _ := req.Args["app_slug"].(string)
@@ -2384,6 +2384,23 @@ chdir = /home/%s
 	if out, err := exec.Command("systemctl", "reload-or-restart", "php"+phpVer+"-fpm").CombinedOutput(); err != nil {
 		logger.Warn("failed to reload php-fpm", "unit", "php"+phpVer+"-fpm", "err", err, "output", strings.TrimSpace(string(out)))
 	}
+}
+
+func runDockerUser(resp agentproto.Response, dryRun bool, logger *slog.Logger, username string, dockerArgs ...string) agentproto.Response {
+	if dryRun {
+		return runExec(resp, true, logger, "docker", dockerArgs...)
+	}
+	if username != "" && username != "root" {
+		if u, err := user.Lookup(username); err == nil {
+			xdgDir := "/run/user/" + u.Uid
+			sock := xdgDir + "/docker.sock"
+			if _, serr := os.Stat(sock); serr == nil {
+				args := append([]string{"-u", username, "env", "XDG_RUNTIME_DIR=" + xdgDir, "DOCKER_HOST=unix://" + sock, "docker"}, dockerArgs...)
+				return runExec(resp, false, logger, "sudo", args...)
+			}
+		}
+	}
+	return runExec(resp, false, logger, "docker", dockerArgs...)
 }
 
 func runExecEnv(resp agentproto.Response, dryRun bool, logger *slog.Logger, extraEnv []string, name string, args ...string) agentproto.Response {
