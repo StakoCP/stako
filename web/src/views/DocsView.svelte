@@ -88,18 +88,147 @@ stako doctor`;
   "apps": [{ "slug": "example-app", "name": "Example App", "type": "docker", "category": "Tools", "version": "1.0" }]
 }`;
 
-  const SAMPLE_SAAS_CUSTOM_DOMAIN = `# 1) Create proxy domain pointing to Docker container port (127.0.0.1:20001)
-DOMAIN_ID=$(curl -sS -X POST https://panel.example.com/api/v1/domains \\
+  const SAMPLE_WILDCARD_CURL = `# 1) Create main proxy domain with wildcard alias (*.yoursaas.com)
+DOMAIN_ID=$(curl -sS -X POST https://panel.example.com:8443/api/v1/domains \\
   -H "Authorization: Bearer stk_your_api_token" \\
   -H "Content-Type: application/json" \\
-  -d '{"domain":"customer-shop.com","aliases":["www.customer-shop.com"],"template":"proxy","proxy_target":"http://127.0.0.1:20001"}' | jq -r '.id')
+  -d '{
+    "domain": "yoursaas.com",
+    "aliases": ["*.yoursaas.com"],
+    "template": "proxy",
+    "proxy_target": "http://127.0.0.1:20001"
+  }' | jq -r '.id')
 
-# 2) Issue Let's Encrypt SSL automatically (HTTP-01)
-curl -sS -X POST "https://panel.example.com/api/v1/domains/\${DOMAIN_ID}/ssl" \\
+# 2) Issue Wildcard Let's Encrypt SSL via DNS-01 (e.g. Cloudflare)
+curl -sS -X POST "https://panel.example.com:8443/api/v1/domains/\${DOMAIN_ID}/ssl" \\
   -H "Authorization: Bearer stk_your_api_token" \\
   -H "Content-Type: application/json" \\
-  -d '{"challenge":"http-01"}'`;
+  -d '{
+    "challenge": "dns-01",
+    "wildcard": true,
+    "dns_provider": "cloudflare"
+  }'`;
 
+  const SAMPLE_ALIAS_PATCH_CURL = `# Direct replacement for editing server_addr.conf manually:
+# Stako validates aliases, renders Nginx, runs 'nginx -t', and reloads automatically.
+curl -sS -X PATCH "https://panel.example.com:8443/api/v1/domains/\${MAIN_DOMAIN_ID}" \\
+  -H "Authorization: Bearer stk_your_api_token" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "aliases": [
+      "*.yoursaas.com",
+      "shop.customer-one.com",
+      "store.customer-two.id"
+    ]
+  }'`;
+
+  const SAMPLE_DEDICATED_CURL = `# 1) Register customer custom domain as a dedicated reverse proxy vhost
+DOMAIN_ID=$(curl -sS -X POST https://panel.example.com:8443/api/v1/domains \\
+  -H "Authorization: Bearer stk_your_api_token" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "domain": "customer-shop.com",
+    "aliases": ["www.customer-shop.com"],
+    "template": "proxy",
+    "proxy_target": "http://127.0.0.1:20001"
+  }' | jq -r '.id')
+
+# 2) Issue automatic Let's Encrypt SSL (HTTP-01) & enable auto-renewal
+curl -sS -X POST "https://panel.example.com:8443/api/v1/domains/\${DOMAIN_ID}/ssl" \\
+  -H "Authorization: Bearer stk_your_api_token" \\
+  -H "Content-Type: application/json" \\
+  -d '{"challenge": "http-01"}'
+
+# Alternative: Bind an existing domain directly to a Docker container port + SSL
+curl -sS -X POST "https://panel.example.com:8443/api/v1/docker/containers/\${CONTAINER_ID}/proxy" \\
+  -H "Authorization: Bearer stk_your_api_token" \\
+  -H "Content-Type: application/json" \\
+  -d '{"domain_id": "'"\${DOMAIN_ID}"'", "container_port": 8080, "path": "/", "issue_ssl": true}'
+
+# 3) Offboarding: Remove customer domain cleanly when disconnected
+curl -sS -X DELETE "https://panel.example.com:8443/api/v1/domains/\${DOMAIN_ID}" \\
+  -H "Authorization: Bearer stk_your_api_token"`;
+
+  const SAMPLE_DEDICATED_NODE = `import dns from 'node:dns/promises';
+
+const STAKO_API = process.env.STAKO_API_URL!; // e.g. "https://panel.example.com:8443/api/v1"
+const STAKO_TOKEN = process.env.STAKO_API_TOKEN!; // e.g. "stk_..."
+const VPS_PUBLIC_IP = process.env.VPS_PUBLIC_IP!; // e.g. "203.0.113.10"
+
+export async function attachCustomerDomain(customDomain: string, upstreamPort = 20001) {
+  // 1. Pre-check DNS so we do not burn Let's Encrypt HTTP-01 rate limits
+  const resolvedIps = await dns.resolve4(customDomain);
+  if (!resolvedIps.includes(VPS_PUBLIC_IP)) {
+    throw new Error(\`DNS \${customDomain} (\${resolvedIps.join(', ')}) does not point to \${VPS_PUBLIC_IP}\`);
+  }
+
+  const headers = {
+    Authorization: \`Bearer \${STAKO_TOKEN}\`,
+    'Content-Type': 'application/json',
+  };
+
+  // 2. Create Nginx proxy vhost (Stako runs nginx -t & reloads automatically)
+  const createRes = await fetch(\`\${STAKO_API}/domains\`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      domain: customDomain,
+      template: 'proxy',
+      proxy_target: \`http://127.0.0.1:\${upstreamPort}\`,
+    }),
+  });
+  if (!createRes.ok) {
+    throw new Error(\`Create domain failed: \${await createRes.text()}\`);
+  }
+  const { id: domainId } = (await createRes.json()) as { id: string };
+
+  // 3. Issue Let's Encrypt HTTP-01 SSL certificate
+  const sslRes = await fetch(\`\${STAKO_API}/domains/\${domainId}/ssl\`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ challenge: 'http-01' }),
+  });
+  if (!sslRes.ok) {
+    throw new Error(\`Domain created (\${domainId}), but SSL failed: \${await sslRes.text()}\`);
+  }
+
+  return { domainId, domain: customDomain, ssl: 'active' };
+}
+
+export async function detachCustomerDomain(domainId: string) {
+  const res = await fetch(\`\${STAKO_API}/domains/\${domainId}\`, {
+    method: 'DELETE',
+    headers: { Authorization: \`Bearer \${STAKO_TOKEN}\` },
+  });
+  if (!res.ok) throw new Error(\`Delete domain failed: \${await res.text()}\`);
+}`;
+
+  const SAMPLE_DOCKER_VOLUMES = `# Container A & Container B can both listen on internal port 8080:
+# Stako allocates 127.0.0.1:20001 and 127.0.0.1:20002 automatically without port conflicts.
+curl -sS -X POST https://panel.example.com:8443/api/v1/docker/containers \\
+  -H "Authorization: Bearer stk_your_api_token" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "name": "saas-app-prod",
+    "image": "ghcr.io/your-org/saas-app:latest",
+    "ports": ["8080"],
+    "volumes": [
+      "/home/mad/apps/saas-app/uploads:/app/uploads",
+      "/home/mad/apps/saas-app/storage:/app/storage"
+    ],
+    "restart_policy": "unless-stopped"
+  }'`;
+
+  const SAMPLE_CUSTOM_NGINX = `# Safely inject per-domain Nginx directives (validated with nginx -t + auto-reloaded)
+curl -sS -X PUT "https://panel.example.com:8443/api/v1/domains/\${DOMAIN_ID}/custom-nginx" \\
+  -H "Authorization: Bearer stk_your_api_token" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "snippet": "client_max_body_size 100M;\\nproxy_read_timeout 300s;\\nproxy_set_header X-Tenant-Domain $host;"
+  }'`;
+
+  type DocsTab = 'openapi' | 'customDomain';
+  let activeTab = $state<DocsTab>('openapi');
   let spec = $state<OpenApiSpec | null>(null);
   let loading = $state(true);
   let loadError = $state('');
@@ -257,166 +386,340 @@ curl -sS -X POST "https://panel.example.com/api/v1/domains/\${DOMAIN_ID}/ssl" \\
   <div class="alert alert-danger" role="alert">{loadError}</div>
 {/if}
 
-<div class="card">
-  <div class="page-header">
-    <h2 class="card-title">{i18n.t.docs.quickLinksTitle}</h2>
-    {#if spec?.openapi}
-      <span class="badge badge-info">OpenAPI {spec.openapi}</span>
+<div class="tabs" role="tablist" aria-label={i18n.t.docs.title}>
+  <button
+    type="button"
+    role="tab"
+    aria-selected={activeTab === 'openapi'}
+    class="tab-btn"
+    class:active={activeTab === 'openapi'}
+    onclick={() => (activeTab = 'openapi')}
+  >
+    {i18n.t.docs.tabOpenApi}
+  </button>
+  <button
+    type="button"
+    role="tab"
+    aria-selected={activeTab === 'customDomain'}
+    class="tab-btn"
+    class:active={activeTab === 'customDomain'}
+    onclick={() => (activeTab = 'customDomain')}
+  >
+    {i18n.t.docs.tabCustomDomain}
+  </button>
+</div>
+
+{#if activeTab === 'openapi'}
+  <div class="card">
+    <div class="page-header">
+      <h2 class="card-title">{i18n.t.docs.quickLinksTitle}</h2>
+      {#if spec?.openapi}
+        <span class="badge badge-info">OpenAPI {spec.openapi}</span>
+      {/if}
+    </div>
+    <div class="toolbar-filters">
+      <a
+        href="/api/v1/openapi.json"
+        target="_blank"
+        rel="noopener"
+        class="btn btn-primary btn-sm"
+      >
+        {i18n.t.docs.openJson}
+      </a>
+      <a
+        href="/api/v1/openapi.yaml"
+        target="_blank"
+        rel="noopener"
+        class="btn btn-sm"
+      >
+        {i18n.t.docs.openYaml}
+      </a>
+      <a
+        href="/api/v1/docs"
+        target="_blank"
+        rel="noopener"
+        class="btn btn-sm"
+      >
+        {i18n.t.docs.openHtmlDocs}
+      </a>
+      <button type="button" class="btn btn-sm" onclick={copySpecUrl}>
+        {i18n.t.docs.copySpecUrl}
+      </button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">{i18n.t.docs.guidesTitle}</h2>
+    <div class="grid-two">
+      <div class="card">
+        <h3 class="card-title">{i18n.t.docs.authGuideTitle}</h3>
+        <p class="page-subtitle">{i18n.t.docs.authGuideBody}</p>
+        <div class="section-divider"></div>
+        <pre class="json-box">{SAMPLE_AUTH_CURL}</pre>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">{i18n.t.docs.cliGuideTitle}</h3>
+        <p class="page-subtitle">{i18n.t.docs.cliGuideBody}</p>
+        <div class="section-divider"></div>
+        <pre class="json-box">{SAMPLE_CLI}</pre>
+      </div>
+    </div>
+
+    <div class="section-divider"></div>
+    <h3 class="card-title">{i18n.t.docs.pluginGuideTitle}</h3>
+    <p class="page-subtitle">{i18n.t.docs.pluginGuideBody}</p>
+    <div class="section-divider"></div>
+    <pre class="json-box">{SAMPLE_PLUGIN_MANIFEST}</pre>
+  </div>
+
+  <div class="card">
+    <div class="page-header">
+      <h2 class="card-title">{i18n.t.docs.explorerTitle}</h2>
+      <button type="button" class="btn btn-sm" onclick={() => (showRaw = !showRaw)}>
+        {showRaw ? i18n.t.docs.hideRaw : i18n.t.docs.showRaw}
+      </button>
+    </div>
+
+    <div class="toolbar">
+      <div class="toolbar-filters">
+        <select
+          class="form-control"
+          bind:value={selectedTag}
+          aria-label={i18n.t.docs.tag}
+        >
+          <option value="">{i18n.t.docs.allTags}</option>
+          {#each availableTags as tag (tag)}
+            <option value={tag}>{tag}</option>
+          {/each}
+        </select>
+        <input
+          type="text"
+          class="form-control"
+          placeholder={i18n.t.docs.searchPlaceholder}
+          bind:value={searchQuery}
+          aria-label={i18n.t.docs.searchPlaceholder}
+        />
+        <span class="badge badge-primary">
+          {fmt(i18n.t.docs.totalEndpoints, { count: filteredEndpoints.length })}
+        </span>
+      </div>
+    </div>
+
+    {#if loading}
+      <div class="empty-state">{i18n.t.common.loading}</div>
+    {:else if filteredEndpoints.length === 0}
+      <div class="empty-state">{i18n.t.docs.noEndpoints}</div>
+    {:else}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{i18n.t.docs.method}</th>
+              <th>{i18n.t.docs.endpoint}</th>
+              <th>{i18n.t.docs.tag}</th>
+              <th>{i18n.t.docs.summary}</th>
+              <th>{i18n.t.common.actions}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each filteredEndpoints as row (`${row.method}:${row.path}`)}
+              <tr onclick={() => (selectedEndpoint = row)}>
+                <td><span class={methodBadgeClass(row.method)}>{row.method}</span></td>
+                <td class="mono">/api/v1{row.path}</td>
+                <td><span class="badge">{row.tag}</span></td>
+                <td>{row.summary || '—'}</td>
+                <td>
+                  <div class="table-actions">
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      title={i18n.t.docs.viewExample}
+                      aria-label={i18n.t.docs.viewExample}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        selectedEndpoint = row;
+                      }}
+                    >
+                      <ActionIcon name="eye" />
+                      {i18n.t.docs.viewExample}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {/if}
+
+    {#if showRaw && spec}
+      <div class="section-divider"></div>
+      <h3 class="card-title">{i18n.t.docs.rawSpecTitle}</h3>
+      <pre class="log-box">{JSON.stringify(spec, null, 2)}</pre>
     {/if}
   </div>
-  <div class="toolbar-filters">
-    <a
-      href="/api/v1/openapi.json"
-      target="_blank"
-      rel="noopener"
-      class="btn btn-primary btn-sm"
-    >
-      {i18n.t.docs.openJson}
-    </a>
-    <a
-      href="/api/v1/openapi.yaml"
-      target="_blank"
-      rel="noopener"
-      class="btn btn-sm"
-    >
-      {i18n.t.docs.openYaml}
-    </a>
-    <a
-      href="/api/v1/docs"
-      target="_blank"
-      rel="noopener"
-      class="btn btn-sm"
-    >
-      {i18n.t.docs.openHtmlDocs}
-    </a>
-    <button type="button" class="btn btn-sm" onclick={copySpecUrl}>
-      {i18n.t.docs.copySpecUrl}
-    </button>
-  </div>
-</div>
+{:else}
+  {@const cd = i18n.t.docs.customDomain}
 
-<div class="card">
-  <h2 class="card-title">{i18n.t.docs.guidesTitle}</h2>
-  <div class="grid-two">
-    <div class="card">
-      <h3 class="card-title">{i18n.t.docs.authGuideTitle}</h3>
-      <p class="page-subtitle">{i18n.t.docs.authGuideBody}</p>
-      <div class="section-divider"></div>
-      <pre class="json-box">{SAMPLE_AUTH_CURL}</pre>
-    </div>
+  <div class="card">
+    <h2 class="card-title">{cd.overviewTitle}</h2>
+    <p class="docs-lead">{cd.overviewLead}</p>
 
-    <div class="card">
-      <h3 class="card-title">{i18n.t.docs.cliGuideTitle}</h3>
-      <p class="page-subtitle">{i18n.t.docs.cliGuideBody}</p>
-      <div class="section-divider"></div>
-      <pre class="json-box">{SAMPLE_CLI}</pre>
-    </div>
-  </div>
+    <div class="section-divider"></div>
+    <h3 class="card-title">{cd.whyTitle}</h3>
+    <ul class="docs-list">
+      <li>{cd.whyStep1}</li>
+      <li>{cd.whyStep2}</li>
+      <li>{cd.whyStep3}</li>
+      <li>{cd.whyStep4}</li>
+    </ul>
 
-  <div class="section-divider"></div>
-  <h3 class="card-title">{i18n.t.docs.pluginGuideTitle}</h3>
-  <p class="page-subtitle">{i18n.t.docs.pluginGuideBody}</p>
-  <div class="section-divider"></div>
-  <pre class="json-box">{SAMPLE_PLUGIN_MANIFEST}</pre>
-
-  <div class="section-divider"></div>
-  <div class="page-header">
-    <h3 class="card-title">{i18n.t.docs.saasGuideTitle}</h3>
-    <button type="button" class="btn btn-sm" onclick={() => copyText(SAMPLE_SAAS_CUSTOM_DOMAIN)}>
-      {i18n.t.docs.copyBtn}
-    </button>
-  </div>
-  <p class="page-subtitle">{i18n.t.docs.saasGuideBody}</p>
-  <div class="section-divider"></div>
-  <pre class="json-box">{SAMPLE_SAAS_CUSTOM_DOMAIN}</pre>
-</div>
-
-<div class="card">
-  <div class="page-header">
-    <h2 class="card-title">{i18n.t.docs.explorerTitle}</h2>
-    <button type="button" class="btn btn-sm" onclick={() => (showRaw = !showRaw)}>
-      {showRaw ? i18n.t.docs.hideRaw : i18n.t.docs.showRaw}
-    </button>
-  </div>
-
-  <div class="toolbar">
-    <div class="toolbar-filters">
-      <select
-        class="form-control"
-        bind:value={selectedTag}
-        aria-label={i18n.t.docs.tag}
-      >
-        <option value="">{i18n.t.docs.allTags}</option>
-        {#each availableTags as tag (tag)}
-          <option value={tag}>{tag}</option>
-        {/each}
-      </select>
-      <input
-        type="text"
-        class="form-control"
-        placeholder={i18n.t.docs.searchPlaceholder}
-        bind:value={searchQuery}
-        aria-label={i18n.t.docs.searchPlaceholder}
-      />
-      <span class="badge badge-primary">
-        {fmt(i18n.t.docs.totalEndpoints, { count: filteredEndpoints.length })}
-      </span>
-    </div>
-  </div>
-
-  {#if loading}
-    <div class="empty-state">{i18n.t.common.loading}</div>
-  {:else if filteredEndpoints.length === 0}
-    <div class="empty-state">{i18n.t.docs.noEndpoints}</div>
-  {:else}
-    <div class="table-wrap">
+    <div class="section-divider"></div>
+    <h3 class="card-title">{cd.matrixTitle}</h3>
+    <div class="table-wrap mt-3">
       <table>
         <thead>
           <tr>
-            <th>{i18n.t.docs.method}</th>
-            <th>{i18n.t.docs.endpoint}</th>
-            <th>{i18n.t.docs.tag}</th>
-            <th>{i18n.t.docs.summary}</th>
-            <th>{i18n.t.common.actions}</th>
+            <th>{cd.colPattern}</th>
+            <th>{cd.colUseCase}</th>
+            <th>{cd.colSsl}</th>
+            <th>{cd.colApi}</th>
           </tr>
         </thead>
         <tbody>
-          {#each filteredEndpoints as row (`${row.method}:${row.path}`)}
-            <tr onclick={() => (selectedEndpoint = row)}>
-              <td><span class={methodBadgeClass(row.method)}>{row.method}</span></td>
-              <td class="mono">/api/v1{row.path}</td>
-              <td><span class="badge">{row.tag}</span></td>
-              <td>{row.summary || '—'}</td>
-              <td>
-                <div class="table-actions">
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    title={i18n.t.docs.viewExample}
-                    aria-label={i18n.t.docs.viewExample}
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      selectedEndpoint = row;
-                    }}
-                  >
-                    <ActionIcon name="eye" />
-                    {i18n.t.docs.viewExample}
-                  </button>
-                </div>
-              </td>
-            </tr>
-          {/each}
+          <tr>
+            <td><strong>{cd.pat1Name}</strong></td>
+            <td>{cd.pat1Use}</td>
+            <td>{cd.pat1Ssl}</td>
+            <td class="mono">POST /domains<br />POST /domains/&#123;id&#125;/ssl</td>
+          </tr>
+          <tr>
+            <td><strong>{cd.pat2aName}</strong></td>
+            <td>{cd.pat2aUse}</td>
+            <td>{cd.pat2aSsl}</td>
+            <td class="mono">PATCH /domains/&#123;id&#125;</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-success">Recommended</span><br /><strong>{cd.pat2bName}</strong></td>
+            <td>{cd.pat2bUse}</td>
+            <td>{cd.pat2bSsl}</td>
+            <td class="mono">POST /domains<br />POST /domains/&#123;id&#125;/ssl<br />DELETE /domains/&#123;id&#125;</td>
+          </tr>
         </tbody>
       </table>
     </div>
-  {/if}
+  </div>
 
-  {#if showRaw && spec}
+  <div class="card">
+    <div class="page-header">
+      <h2 class="card-title">{cd.opt1Title}</h2>
+      <button type="button" class="btn btn-sm" onclick={() => copyText(SAMPLE_WILDCARD_CURL)}>
+        <ActionIcon name="copy" />
+        {i18n.t.docs.copyBtn}
+      </button>
+    </div>
+    <p class="docs-lead">{cd.opt1Desc}</p>
+    <ol class="docs-list">
+      <li>{cd.opt1Step1}</li>
+      <li>{cd.opt1Step2}</li>
+      <li>{cd.opt1Step3}</li>
+      <li>{cd.opt1Step4}</li>
+    </ol>
     <div class="section-divider"></div>
-    <h3 class="card-title">{i18n.t.docs.rawSpecTitle}</h3>
-    <pre class="log-box">{JSON.stringify(spec, null, 2)}</pre>
-  {/if}
-</div>
+    <pre class="json-box">{SAMPLE_WILDCARD_CURL}</pre>
+  </div>
+
+  <div class="card">
+    <div class="page-header">
+      <h2 class="card-title">{cd.opt2aTitle}</h2>
+      <button type="button" class="btn btn-sm" onclick={() => copyText(SAMPLE_ALIAS_PATCH_CURL)}>
+        <ActionIcon name="copy" />
+        {i18n.t.docs.copyBtn}
+      </button>
+    </div>
+    <p class="docs-lead">{cd.opt2aDesc}</p>
+    <ol class="docs-list">
+      <li>{cd.opt2aStep1}</li>
+      <li>{cd.opt2aStep2}</li>
+    </ol>
+    <div class="docs-note">{cd.opt2aNote}</div>
+    <div class="section-divider"></div>
+    <pre class="json-box">{SAMPLE_ALIAS_PATCH_CURL}</pre>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">{cd.opt2bTitle}</h2>
+    <p class="docs-lead">{cd.opt2bDesc}</p>
+    <ol class="docs-list">
+      <li>{cd.opt2bStep1}</li>
+      <li>{cd.opt2bStep2}</li>
+      <li>{cd.opt2bStep3}</li>
+      <li>{cd.opt2bStep4}</li>
+      <li>{cd.opt2bStep5}</li>
+    </ol>
+
+    <div class="section-divider"></div>
+    <div class="page-header">
+      <h3 class="card-title">{cd.opt2bCurlLabel}</h3>
+      <button type="button" class="btn btn-sm" onclick={() => copyText(SAMPLE_DEDICATED_CURL)}>
+        <ActionIcon name="copy" />
+        {i18n.t.docs.copyBtn}
+      </button>
+    </div>
+    <pre class="json-box">{SAMPLE_DEDICATED_CURL}</pre>
+
+    <div class="section-divider"></div>
+    <div class="page-header">
+      <h3 class="card-title">{cd.opt2bNodeLabel}</h3>
+      <button type="button" class="btn btn-sm" onclick={() => copyText(SAMPLE_DEDICATED_NODE)}>
+        <ActionIcon name="copy" />
+        {i18n.t.docs.copyBtn}
+      </button>
+    </div>
+    <pre class="json-box">{SAMPLE_DEDICATED_NODE}</pre>
+  </div>
+
+  <div class="card">
+    <div class="page-header">
+      <h2 class="card-title">{cd.dockerTitle}</h2>
+      <button type="button" class="btn btn-sm" onclick={() => copyText(SAMPLE_DOCKER_VOLUMES)}>
+        <ActionIcon name="copy" />
+        {i18n.t.docs.copyBtn}
+      </button>
+    </div>
+    <p class="docs-lead">{cd.dockerDesc}</p>
+    <ul class="docs-list">
+      <li>{cd.dockerItem1}</li>
+      <li>{cd.dockerItem2}</li>
+      <li>{cd.dockerItem3}</li>
+    </ul>
+    <div class="section-divider"></div>
+    <pre class="json-box">{SAMPLE_DOCKER_VOLUMES}</pre>
+  </div>
+
+  <div class="card">
+    <div class="page-header">
+      <h2 class="card-title">{cd.nginxTitle}</h2>
+      <button type="button" class="btn btn-sm" onclick={() => copyText(SAMPLE_CUSTOM_NGINX)}>
+        <ActionIcon name="copy" />
+        {i18n.t.docs.copyBtn}
+      </button>
+    </div>
+    <p class="docs-lead">{cd.nginxDesc}</p>
+    <div class="docs-note">{cd.nginxNote}</div>
+    <pre class="json-box">{SAMPLE_CUSTOM_NGINX}</pre>
+
+    <div class="section-divider"></div>
+    <h3 class="card-title">{cd.bestPracticesTitle}</h3>
+    <ul class="docs-list">
+      <li>{cd.bp1}</li>
+      <li>{cd.bp2}</li>
+      <li>{cd.bp3}</li>
+      <li>{cd.bp4}</li>
+    </ul>
+  </div>
+{/if}
 
 <Modal
   open={selectedEndpoint !== null}
