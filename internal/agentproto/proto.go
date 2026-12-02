@@ -177,6 +177,17 @@ func ValidateDomain(d string) error {
 	return nil
 }
 
+// ValidateDomainAlias allows standard domains and wildcard aliases like *.example.com.
+func ValidateDomainAlias(d string) error {
+	if len(d) > 253 {
+		return errors.New("invalid domain alias")
+	}
+	if len(d) > 2 && d[:2] == "*." {
+		return ValidateDomain(d[2:])
+	}
+	return ValidateDomain(d)
+}
+
 func ValidateUpstream(u string) error {
 	if !upstreamRe.MatchString(u) {
 		return errors.New("invalid upstream: must be host:port")

@@ -427,11 +427,13 @@ func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 	if req.Aliases == nil {
 		req.Aliases = []string{}
 	}
-	for _, al := range req.Aliases {
-		if err := agentproto.ValidateDomain(strings.ToLower(strings.TrimSpace(al))); err != nil {
+	for i, al := range req.Aliases {
+		norm := strings.ToLower(strings.TrimSpace(al))
+		if err := agentproto.ValidateDomainAlias(norm); err != nil {
 			WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Invalid alias: "+al, err.Error())
 			return
 		}
+		req.Aliases[i] = norm
 	}
 
 	docroot, err := validateDomainDocroot(owner.Username, req.Domain, req.Docroot)
@@ -520,6 +522,14 @@ func (s *Server) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Aliases != nil {
+		for i, al := range req.Aliases {
+			norm := strings.ToLower(strings.TrimSpace(al))
+			if err := agentproto.ValidateDomainAlias(norm); err != nil {
+				WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Invalid alias: "+al, err.Error())
+				return
+			}
+			req.Aliases[i] = norm
+		}
 		d.Aliases = req.Aliases
 	}
 	if req.Stack != nil {
