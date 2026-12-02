@@ -30,6 +30,7 @@
   import MailView from '../views/MailView.svelte';
   import MigrationsView from '../views/MigrationsView.svelte';
   import MonitoringView from '../views/MonitoringView.svelte';
+  import TrafficView from '../views/TrafficView.svelte';
   import NodesView from '../views/NodesView.svelte';
   import PackagesView from '../views/PackagesView.svelte';
   import PluginPageView from '../views/PluginPageView.svelte';
@@ -120,6 +121,8 @@
       <SecurityView />
     {:else if router.current.name === 'monitoring' && auth.user.role === 'admin'}
       <MonitoringView />
+    {:else if router.current.name === 'traffic' && auth.user.role === 'admin'}
+      <TrafficView />
     {:else if router.current.name === 'logs' && auth.user.role === 'admin'}
       <LogsView />
     {:else if router.current.name === 'nodes' && auth.user.role === 'admin'}

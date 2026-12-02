@@ -230,6 +230,12 @@
           roles: ['admin'],
         },
         {
+          path: '/traffic',
+          label: () => i18n.t.nav.traffic,
+          activeNames: ['traffic'],
+          roles: ['admin'],
+        },
+        {
           path: '/logs',
           label: () => i18n.t.nav.logs,
           activeNames: ['logs'],

@@ -657,6 +657,9 @@ func TestPhase5DNSCronFilesMonitoringAndTerminal(t *testing.T) {
 	if rec := doReq(t, h, "GET", "/api/v1/monitoring/metrics", nil, cookies, ""); rec.Code != 200 {
 		t.Fatalf("metrics = %d", rec.Code)
 	}
+	if rec := doReq(t, h, "GET", "/api/v1/monitoring/traffic", nil, cookies, ""); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte("primary_interface")) {
+		t.Fatalf("traffic analytics = %d: %s", rec.Code, rec.Body.String())
+	}
 	if rec := doReq(t, h, "POST", "/api/v1/terminal/exec", map[string]any{"command": "uptime"}, cookies, csrf); rec.Code != 200 {
 		t.Fatalf("terminal = %d", rec.Code)
 	}

@@ -2403,6 +2403,9 @@ logfile /var/log/redis/redis-server-%s.log
 	case agentproto.CmdLogsShippingApply:
 		return applyLogShipping(resp, dryRun, logger, req.Args)
 
+	case agentproto.CmdTrafficAnalytics:
+		return collectTrafficAnalytics(resp, dryRun, req.Args)
+
 	default:
 		logger.Warn("rejected unknown command", "command", req.Command)
 		resp.Error = "command not in allowlist: " + req.Command

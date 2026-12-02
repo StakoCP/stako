@@ -107,6 +107,7 @@ const (
 	CmdNginxMicrocacheApply  = "cache.nginx_microcache"
 	CmdRedisObjectCacheApply = "cache.redis_object"
 	CmdHardwareHealth        = "system.hardware_health"
+	CmdTrafficAnalytics      = "system.traffic_analytics"
 	CmdUserQuotaSet          = "quota.set_project"
 	CmdUserQuotaReport       = "quota.report"
 	CmdDBRestore             = "db.restore"

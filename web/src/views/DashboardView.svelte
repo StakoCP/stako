@@ -141,6 +141,7 @@
       <a href="#/catalog" class="btn btn-sm">{i18n.t.dashboard.appInstaller}</a>
       <a href="#/files" class="btn btn-sm">{i18n.t.dashboard.fileManager}</a>
       {#if isAdmin}
+        <a href="#/traffic" class="btn btn-sm">{i18n.t.dashboard.trafficAnalytics}</a>
         <a href="#/security" class="btn btn-sm">{i18n.t.dashboard.runScan}</a>
         <a href="#/configs" class="btn btn-sm">{i18n.t.dashboard.sysConfigs}</a>
       {/if}

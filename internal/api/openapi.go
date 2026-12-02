@@ -326,6 +326,7 @@ func buildOpenAPISpec() map[string]any {
 
 		// Monitoring, Uptime, Hardware, Quotas & Logs
 		"/monitoring/metrics":     map[string]any{"get": op("Monitoring", "Live CPU, memory, disk & service metrics", oaSpecOpts{Resp: map[string]any{"cpu_percent": 12.4, "memory_percent": 41.2, "disk_percent": 28.5}})},
+		"/monitoring/traffic":     map[string]any{"get": op("Monitoring", "VPS network interface traffic, bandwidth history, TCP sockets & per-domain HTTP analytics", oaSpecOpts{Resp: map[string]any{"primary_interface": "eth0", "total_rx_bytes": 26057113600, "total_tx_bytes": 71743631360, "total_rx_bps": 185400, "total_tx_bps": 642800, "vnstat_installed": true}})},
 		"/monitoring/alerts":      map[string]any{"get": op("Monitoring", "List alert rules"), "post": op("Monitoring", "Create alert rule", oaSpecOpts{Status: "201", Req: map[string]any{"name": "High CPU", "channel": "email", "target": "ops@example.com", "threshold": 85}})},
 		"/monitoring/alerts/{id}": map[string]any{"delete": op("Monitoring", "Delete alert rule", oaSpecOpts{Status: "204"})},
 		"/monitoring/uptime": map[string]any{

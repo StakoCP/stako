@@ -964,3 +964,78 @@ export interface PluginManifest {
   created_at: string;
   updated_at: string;
 }
+
+export interface TrafficInterface {
+  name: string;
+  is_virtual: boolean;
+  rx_bytes: number;
+  tx_bytes: number;
+  rx_bps: number;
+  tx_bps: number;
+  rx_packets: number;
+  tx_packets: number;
+  rx_errors: number;
+  tx_errors: number;
+  rx_drops: number;
+  tx_drops: number;
+}
+
+export interface TrafficConnections {
+  total: number;
+  established: number;
+  time_wait: number;
+  listen: number;
+  other: number;
+}
+
+export interface TrafficHistoryPoint {
+  label: string;
+  rx_bytes: number;
+  tx_bytes: number;
+}
+
+export interface DomainTrafficRow {
+  domain: string;
+  username: string;
+  requests: number;
+  bytes_sent: number;
+  unique_ips: number;
+  status_2xx: number;
+  status_3xx: number;
+  status_4xx: number;
+  status_5xx: number;
+}
+
+export interface TopClientIP {
+  ip: string;
+  requests: number;
+  bytes_sent: number;
+}
+
+export interface HttpTrafficSummary {
+  total_requests: number;
+  total_bytes_sent: number;
+  unique_ips: number;
+  status_2xx: number;
+  status_3xx: number;
+  status_4xx: number;
+  status_5xx: number;
+}
+
+export interface TrafficAnalyticsResponse {
+  primary_interface: string;
+  total_rx_bytes: number;
+  total_tx_bytes: number;
+  total_rx_bps: number;
+  total_tx_bps: number;
+  interfaces: TrafficInterface[];
+  connections: TrafficConnections;
+  vnstat_installed: boolean;
+  vnstat_interface: string;
+  daily: TrafficHistoryPoint[];
+  monthly: TrafficHistoryPoint[];
+  domains: DomainTrafficRow[];
+  top_ips: TopClientIP[];
+  http_summary: HttpTrafficSummary;
+  timestamp: string;
+}

@@ -1435,3 +1435,85 @@ progress.score-progress.score-low::-moz-progress-bar {
 .card + .card {
   margin-top: 20px;
 }
+
+/* VPS Traffic Analytics */
+.traffic-chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin-top: 10px;
+}
+
+.traffic-chart-svg {
+  width: 100%;
+  min-width: 520px;
+  height: 220px;
+  display: block;
+}
+
+.traffic-grid-line {
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.traffic-axis-label {
+  fill: var(--text-muted);
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+
+.traffic-bar-rx {
+  fill: var(--primary, #2563eb);
+}
+
+.traffic-bar-tx {
+  fill: var(--success, #16a34a);
+}
+
+.traffic-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.traffic-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.traffic-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.traffic-legend-rx {
+  background: var(--primary, #2563eb);
+}
+
+.traffic-legend-tx {
+  background: var(--success, #16a34a);
+}
+
+.traffic-status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.traffic-callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-muted);
+}
