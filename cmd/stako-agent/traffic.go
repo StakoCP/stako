@@ -274,6 +274,19 @@ func parseNginxAccessLine(line string) (ip string, status int, bytesSent int64, 
 	return ip, st, bs, true
 }
 
+func sanitizeGoAccessJSON(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	start := strings.Index(trimmed, `{"`)
+	end := strings.LastIndexByte(trimmed, '}')
+	if start >= 0 && end > start {
+		return trimmed[start : end+1]
+	}
+	return trimmed
+}
+
 func collectDomainHTTPStats(args map[string]any) ([]map[string]any, []map[string]any, map[string]any) {
 	type ipAgg struct {
 		ip       string

@@ -547,13 +547,20 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 				resp.Data = map[string]any{"path": logPath, "logs": ""}
 				return resp
 			}
-			out, err := exec.Command("goaccess", logPath, "--log-format=COMBINED", "-o", "json").CombinedOutput()
-			if err != nil {
-				resp.Error = fmt.Sprintf("%v: %s", err, strings.TrimSpace(string(out)))
+			var stdout, stderr bytes.Buffer
+			cmd := exec.Command("goaccess", logPath, "--log-format=COMBINED", "--no-progress", "-o", "json")
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			if err := cmd.Run(); err != nil {
+				errMsg := strings.TrimSpace(stderr.String())
+				if errMsg == "" {
+					errMsg = strings.TrimSpace(stdout.String())
+				}
+				resp.Error = fmt.Sprintf("%v: %s", err, errMsg)
 				return resp
 			}
 			resp.OK = true
-			resp.Data = map[string]any{"path": logPath, "logs": string(out)}
+			resp.Data = map[string]any{"path": logPath, "logs": sanitizeGoAccessJSON(stdout.String())}
 			return resp
 		}
 		out, err := exec.Command("tail", "-n", fmt.Sprintf("%d", lines), logPath).CombinedOutput()

@@ -5,6 +5,7 @@
   import Pagination from '../components/Pagination.svelte';
   import { api, ApiError } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
+  import { formatBytes } from '../lib/format';
   import { fmt, i18n } from '../lib/i18n.svelte';
   import { toast } from '../lib/toast.svelte';
   import type {
@@ -95,10 +96,13 @@
 
   interface GoAccessItem {
     data: string;
-    hits: { count: number; percent?: number };
+    hits: { count: number; percent?: number | string };
+    bytes?: { count: number; percent?: number | string };
   }
   interface GoAccessReport {
     general?: {
+      start_date?: string;
+      end_date?: string;
       total_requests?: number;
       unique_visitors?: number;
       bandwidth?: number;
@@ -108,13 +112,23 @@
     status_codes?: { data?: GoAccessItem[] };
   }
 
-  let goaccessReport = $derived.by((): GoAccessReport | null => {
-    if (logsType !== 'goaccess' || !logsText.trim().startsWith('{')) return null;
+  function parseGoAccessPayload(raw: string): GoAccessReport | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const start = trimmed.indexOf('{"');
+    const end = trimmed.lastIndexOf('}');
+    const candidate = start >= 0 && end > start ? trimmed.slice(start, end + 1) : trimmed;
+    if (!candidate.startsWith('{')) return null;
     try {
-      return JSON.parse(logsText) as GoAccessReport;
+      return JSON.parse(candidate) as GoAccessReport;
     } catch {
       return null;
     }
+  }
+
+  let goaccessReport = $derived.by((): GoAccessReport | null => {
+    if (logsType !== 'goaccess') return null;
+    return parseGoAccessPayload(logsText);
   });
 
   async function loadDomainLogs(d: Domain, type: 'access' | 'error' | 'goaccess') {
@@ -1177,6 +1191,9 @@
     {#if logsLoading}
       <p>{i18n.t.common.loading}</p>
     {:else if goaccessReport}
+      {#if goaccessReport.general?.start_date && goaccessReport.general?.end_date}
+        <p class="form-hint mono">{goaccessReport.general.start_date} – {goaccessReport.general.end_date}</p>
+      {/if}
       <div class="grid-cards">
         <div class="card">
           <div class="stat-label">{i18n.t.domains.totalRequests}</div>
@@ -1185,6 +1202,14 @@
         <div class="card">
           <div class="stat-label">{i18n.t.domains.uniqueVisitors}</div>
           <div class="stat-value">{goaccessReport.general?.unique_visitors ?? 0}</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">{i18n.t.domains.bandwidthUsed}</div>
+          <div class="stat-value">{formatBytes(goaccessReport.general?.bandwidth ?? 0)}</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">{i18n.t.domains.failedRequests}</div>
+          <div class="stat-value">{goaccessReport.general?.failed_requests ?? 0}</div>
         </div>
       </div>
       {#if goaccessReport.requests?.data && goaccessReport.requests.data.length > 0}

@@ -44,3 +44,12 @@ func TestParseNginxAccessLine(t *testing.T) {
 		}
 	}
 }
+
+func TestSanitizeGoAccessJSON(t *testing.T) {
+	raw := " [PARSING /home/mad/web/blog.madxion.biz.id/logs/access.log] {0} @ {0/s}\n{\"general\": {\"total_requests\": 271, \"unique_visitors\": 51}}\n"
+	got := sanitizeGoAccessJSON(raw)
+	want := `{"general": {"total_requests": 271, "unique_visitors": 51}}`
+	if got != want {
+		t.Fatalf("sanitizeGoAccessJSON = %q, want %q", got, want)
+	}
+}
