@@ -88,6 +88,18 @@ stako doctor`;
   "apps": [{ "slug": "example-app", "name": "Example App", "type": "docker", "category": "Tools", "version": "1.0" }]
 }`;
 
+  const SAMPLE_SAAS_CUSTOM_DOMAIN = `# 1) Create proxy domain pointing to Docker container port (127.0.0.1:20001)
+DOMAIN_ID=$(curl -sS -X POST https://panel.example.com/api/v1/domains \\
+  -H "Authorization: Bearer stk_your_api_token" \\
+  -H "Content-Type: application/json" \\
+  -d '{"domain":"customer-shop.com","aliases":["www.customer-shop.com"],"template":"proxy","proxy_target":"http://127.0.0.1:20001"}' | jq -r '.id')
+
+# 2) Issue Let's Encrypt SSL automatically (HTTP-01)
+curl -sS -X POST "https://panel.example.com/api/v1/domains/\${DOMAIN_ID}/ssl" \\
+  -H "Authorization: Bearer stk_your_api_token" \\
+  -H "Content-Type: application/json" \\
+  -d '{"challenge":"http-01"}'`;
+
   let spec = $state<OpenApiSpec | null>(null);
   let loading = $state(true);
   let loadError = $state('');
@@ -306,6 +318,17 @@ stako doctor`;
   <p class="page-subtitle">{i18n.t.docs.pluginGuideBody}</p>
   <div class="section-divider"></div>
   <pre class="json-box">{SAMPLE_PLUGIN_MANIFEST}</pre>
+
+  <div class="section-divider"></div>
+  <div class="page-header">
+    <h3 class="card-title">{i18n.t.docs.saasGuideTitle}</h3>
+    <button type="button" class="btn btn-sm" onclick={() => copyText(SAMPLE_SAAS_CUSTOM_DOMAIN)}>
+      {i18n.t.docs.copyBtn}
+    </button>
+  </div>
+  <p class="page-subtitle">{i18n.t.docs.saasGuideBody}</p>
+  <div class="section-divider"></div>
+  <pre class="json-box">{SAMPLE_SAAS_CUSTOM_DOMAIN}</pre>
 </div>
 
 <div class="card">
