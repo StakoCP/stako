@@ -1588,3 +1588,42 @@ progress.score-progress.score-low::-moz-progress-bar {
   border-color: var(--primary);
   background: var(--primary-soft);
 }
+
+/* Docker Rebuild Live Indicator */
+@keyframes stako-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.rebuild-status-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.rebuild-spinner {
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  display: inline-block;
+  animation: stako-spin 0.75s linear infinite;
+}
+
+.rebuild-dismiss-btn {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0.75;
+}
+
+.rebuild-dismiss-btn:hover {
+  opacity: 1;
+}

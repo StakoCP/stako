@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import ActionIcon from '../components/ActionIcon.svelte';
   import Modal from '../components/Modal.svelte';
   import Pagination from '../components/Pagination.svelte';
@@ -14,6 +14,8 @@
     DockerMaintenancePolicy,
     DockerStorageItem,
     Domain,
+    Job,
+    JobStatus,
     PaginatedResponse,
     User,
   } from '../lib/types';
@@ -272,12 +274,134 @@
     }
   }
 
-  onMount(() => {
-    loadContainers();
+  interface RebuildState {
+    jobId: string;
+    name: string;
+    status: JobStatus;
+    error?: string | null;
+  }
+
+  let rebuildStates = $state<Record<string, RebuildState>>({});
+  let rebuildPollTimer: ReturnType<typeof setInterval> | null = null;
+
+  let activeRebuildCount = $derived(
+    Object.values(rebuildStates).filter((s) => s.status === 'queued' || s.status === 'running').length
+  );
+
+  function stopRebuildPollingIfIdle() {
+    const hasActive = Object.values(rebuildStates).some(
+      (s) => s.status === 'queued' || s.status === 'running'
+    );
+    if (!hasActive && rebuildPollTimer) {
+      clearInterval(rebuildPollTimer);
+      rebuildPollTimer = null;
+    }
+  }
+
+  async function pollRebuildJobs() {
+    const activeEntries = Object.entries(rebuildStates).filter(
+      ([, s]) => s.status === 'queued' || s.status === 'running'
+    );
+    if (activeEntries.length === 0) {
+      stopRebuildPollingIfIdle();
+      return;
+    }
+
+    let anyFinished = false;
+    await Promise.all(
+      activeEntries.map(async ([containerId, state]) => {
+        try {
+          const job = await api.get<Job>(`/jobs/${state.jobId}`);
+          if (job.status === 'succeeded') {
+            rebuildStates[containerId] = { ...state, status: 'succeeded', error: null };
+            anyFinished = true;
+            toast.success(fmt(i18n.t.docker.rebuildSucceeded, { name: state.name }), {
+              href: `#/jobs/${state.jobId}`,
+              label: i18n.t.docker.viewJob,
+            });
+          } else if (job.status === 'failed') {
+            rebuildStates[containerId] = { ...state, status: 'failed', error: job.error };
+            anyFinished = true;
+            toast.error(
+              fmt(i18n.t.docker.rebuildFailed, {
+                name: state.name,
+                error: job.error || i18n.t.common.errorGeneric,
+              }),
+              {
+                href: `#/jobs/${state.jobId}`,
+                label: i18n.t.docker.viewJob,
+              }
+            );
+          } else if (job.status !== state.status) {
+            rebuildStates[containerId] = { ...state, status: job.status };
+          }
+        } catch {
+          // ignore transient poll errors
+        }
+      })
+    );
+
+    if (anyFinished) {
+      await loadContainers();
+      await loadStorage();
+    }
+    stopRebuildPollingIfIdle();
+  }
+
+  function ensureRebuildPolling() {
+    if (rebuildPollTimer) return;
+    rebuildPollTimer = setInterval(() => {
+      void pollRebuildJobs();
+    }, 2500);
+  }
+
+  async function syncActiveDockerJobs() {
+    try {
+      const res = await api.get<{ items: Job[] }>('/jobs?limit=25');
+      let found = false;
+      for (const job of res.items ?? []) {
+        if (job.type !== 'docker.run') continue;
+        if (job.status !== 'queued' && job.status !== 'running') continue;
+        const jobName = typeof job.payload?.name === 'string' ? job.payload.name : '';
+        if (!jobName) continue;
+        const matched = containers.find((c) => c.name === jobName);
+        if (matched && !rebuildStates[matched.id]) {
+          rebuildStates[matched.id] = {
+            jobId: job.id,
+            name: matched.name,
+            status: job.status,
+          };
+          found = true;
+        }
+      }
+      if (found) {
+        ensureRebuildPolling();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  function dismissRebuildState(containerId: string) {
+    const next = { ...rebuildStates };
+    delete next[containerId];
+    rebuildStates = next;
+  }
+
+  onMount(async () => {
+    await loadContainers();
+    void syncActiveDockerJobs();
     loadStacks();
     loadDomains();
     loadUsers();
     loadStorage();
+  });
+
+  onDestroy(() => {
+    if (rebuildPollTimer) {
+      clearInterval(rebuildPollTimer);
+      rebuildPollTimer = null;
+    }
   });
 
   function parseVolumeEntry(spec: string): VolumeEntry {
@@ -418,6 +542,14 @@
   async function triggerRebuild(c: Container) {
     try {
       const res = await api.post<{ job_id: string }>(`/docker/containers/${c.id}/rebuild`);
+      if (res.job_id) {
+        rebuildStates[c.id] = {
+          jobId: res.job_id,
+          name: c.name,
+          status: 'queued',
+        };
+        ensureRebuildPolling();
+      }
       notifyJob(i18n.t.docker.rebuildTriggered, res.job_id);
       await loadContainers();
     } catch (err) {
@@ -624,7 +756,14 @@
     </button>
   </div>
 
-  <div class="table-wrap">
+  {#if activeRebuildCount > 0}
+  <div class="alert alert-info mb-3" role="status">
+    <span class="rebuild-spinner"></span>
+    {fmt(i18n.t.docker.rebuildBanner, { count: activeRebuildCount })}
+  </div>
+{/if}
+
+<div class="table-wrap">
     <table>
       <thead>
         <tr>
@@ -674,6 +813,43 @@
                 <span class="badge {c.status === 'running' ? 'badge-success' : 'badge-warning'}">
                   {c.status === 'running' ? i18n.t.docker.statusRunning : i18n.t.docker.statusStopped}
                 </span>
+                {#if rebuildStates[c.id]}
+                  {@const rb = rebuildStates[c.id]}
+                  <div class="rebuild-status-row">
+                    {#if rb.status === 'queued' || rb.status === 'running'}
+                      <span class="badge badge-info">
+                        <span class="rebuild-spinner"></span>
+                        {i18n.t.docker.rebuildInProgress}
+                      </span>
+                    {:else if rb.status === 'succeeded'}
+                      <span class="badge badge-success">
+                        {i18n.t.docker.rebuildDoneBadge}
+                        <button
+                          type="button"
+                          class="rebuild-dismiss-btn"
+                          title={i18n.t.common.close}
+                          aria-label={i18n.t.common.close}
+                          onclick={() => dismissRebuildState(c.id)}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    {:else if rb.status === 'failed'}
+                      <a href={`#/jobs/${rb.jobId}`} class="badge badge-danger">
+                        {i18n.t.docker.rebuildFailedBadge}
+                      </a>
+                      <button
+                        type="button"
+                        class="rebuild-dismiss-btn"
+                        title={i18n.t.common.close}
+                        aria-label={i18n.t.common.close}
+                        onclick={() => dismissRebuildState(c.id)}
+                      >
+                        ×
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
               </td>
               <td>
                 <div class="table-actions">
@@ -709,11 +885,15 @@
                       <ActionIcon name="restart" />
                     </button>
                     {#if c.repo_url || c.local_path}
+                      {@const isRebuilding =
+                        rebuildStates[c.id]?.status === 'queued' ||
+                        rebuildStates[c.id]?.status === 'running'}
                       <button
                         type="button"
                         class="btn btn-sm btn-icon"
-                        title={i18n.t.docker.rebuild}
-                        aria-label={i18n.t.docker.rebuild}
+                        title={isRebuilding ? i18n.t.docker.rebuildInProgress : i18n.t.docker.rebuild}
+                        aria-label={isRebuilding ? i18n.t.docker.rebuildInProgress : i18n.t.docker.rebuild}
+                        disabled={isRebuilding}
                         onclick={() => triggerRebuild(c)}
                       >
                         <ActionIcon name="rebuild" />
