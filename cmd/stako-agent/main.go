@@ -874,9 +874,23 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		hosts := []string{"localhost", "127.0.0.1"}
 		if rawHosts, ok := req.Args["remote_hosts"].([]any); ok && len(rawHosts) > 0 {
 			hosts = []string{"localhost"}
+			seenHost := map[string]bool{"localhost": true}
+			addHost := func(h string) {
+				if h != "" && !seenHost[h] {
+					seenHost[h] = true
+					hosts = append(hosts, h)
+				}
+			}
 			for _, h := range rawHosts {
-				if hs, ok := h.(string); ok && hs != "" && !strings.ContainsAny(hs, "'`;\n\r ") {
-					hosts = append(hosts, hs)
+				if hs, ok := h.(string); ok {
+					hs = strings.TrimSpace(hs)
+					if hs != "" && !strings.ContainsAny(hs, "'`;\n\r ") {
+						addHost(hs)
+						if hs == "172.17.0.1" {
+							addHost("172.17.0.%")
+							addHost("172.18.0.%")
+						}
+					}
 				}
 			}
 		}

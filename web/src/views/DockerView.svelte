@@ -30,7 +30,34 @@
     containerPath: string;
   }
 
-  let activeTab = $state<'containers' | 'stacks'>('containers');
+  let activeTab = $state<'containers' | 'stacks' | 'hostGuide'>('containers');
+
+  const SAMPLE_COMPOSE_EXTRA_HOSTS = `services:
+  app:
+    image: your-app:latest
+    extra_hosts:
+      - "host.docker.internal:host-gateway"`;
+
+  const SAMPLE_DOCKER_HOST_ENV = `# PostgreSQL (pastikan listen_addresses = '*' di System Configs)
+DATABASE_URL="postgresql://db_user:db_password@host.docker.internal:5432/db_name"
+
+# MariaDB / MySQL (pastikan bind-address = 0.0.0.0 di System Configs)
+MYSQL_URL="mysql://db_user:db_password@host.docker.internal:3306/db_name"
+
+# Redis Stako (PERHATIKAN tanda titik dua ':' sebelum password!)
+REDIS_URL="redis://:your_redis_password@host.docker.internal:6380"
+
+# RabbitMQ (gunakan user & vhost yang dibuat di menu Redis & RabbitMQ, bukan 'guest')
+RABBITMQ_URL="amqp://app_mq:mq_password@host.docker.internal:5672/app"`;
+
+  async function copyGuideSnippet(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(i18n.t.common.copied);
+    } catch {
+      toast.error(i18n.t.common.errorGeneric);
+    }
+  }
 
   // Containers state
   let containers = $state<Container[]>([]);
@@ -717,7 +744,7 @@
       <button type="button" class="btn btn-primary" onclick={openCreateContainer}>
         + {i18n.t.docker.createContainer}
       </button>
-    {:else}
+    {:else if activeTab === 'stacks'}
       <button type="button" class="btn btn-primary" onclick={openDeployStack}>
         + {i18n.t.docker.deployStack}
       </button>
@@ -745,6 +772,16 @@
     onclick={() => (activeTab = 'stacks')}
   >
     {i18n.t.docker.tabStacks}
+  </button>
+  <button
+    type="button"
+    role="tab"
+    aria-selected={activeTab === 'hostGuide'}
+    class="tab-btn"
+    class:active={activeTab === 'hostGuide'}
+    onclick={() => (activeTab = 'hostGuide')}
+  >
+    {i18n.t.docker.tabHostGuide}
   </button>
 </div>
 
@@ -956,7 +993,7 @@
       loadContainers();
     }}
   />
-{:else}
+{:else if activeTab === 'stacks'}
   <div class="toolbar">
     <div></div>
     <button type="button" class="btn btn-sm" onclick={loadStacks} disabled={loadingStacks}>
@@ -1011,6 +1048,70 @@
         {/if}
       </tbody>
     </table>
+  </div>
+{:else}
+  {@const hg = i18n.t.docker.hostGuide}
+  <div class="card">
+    <h2 class="card-title">{hg.introTitle}</h2>
+    <p class="docs-lead">{hg.introLead}</p>
+    <div class="docs-note">{hg.firewallNote}</div>
+
+    <div class="section-divider"></div>
+    <div class="page-header">
+      <h3 class="card-title">{hg.composeTitle}</h3>
+      <button type="button" class="btn btn-sm" onclick={() => copyGuideSnippet(SAMPLE_COMPOSE_EXTRA_HOSTS)}>
+        <ActionIcon name="copy" />
+        {i18n.t.common.copy}
+      </button>
+    </div>
+    <p class="docs-lead">{hg.composeDesc}</p>
+    <pre class="json-box">{SAMPLE_COMPOSE_EXTRA_HOSTS}</pre>
+  </div>
+
+  <div class="grid-two mt-4">
+    <div class="card">
+      <h3 class="card-title">{hg.pgTitle}</h3>
+      <ol class="docs-list">
+        <li>{hg.pgStep1}</li>
+        <li>{hg.pgStep2}</li>
+        <li>{hg.pgStep3}</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">{hg.mariaTitle}</h3>
+      <ol class="docs-list">
+        <li>{hg.mariaStep1}</li>
+        <li>{hg.mariaStep2}</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">{hg.redisTitle}</h3>
+      <ol class="docs-list">
+        <li>{hg.redisStep1}</li>
+        <li>{hg.redisStep2}</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">{hg.rabbitTitle}</h3>
+      <ol class="docs-list">
+        <li>{hg.rabbitStep1}</li>
+        <li>{hg.rabbitStep2}</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="card mt-4">
+    <div class="page-header">
+      <h2 class="card-title">{hg.envTitle}</h2>
+      <button type="button" class="btn btn-sm" onclick={() => copyGuideSnippet(SAMPLE_DOCKER_HOST_ENV)}>
+        <ActionIcon name="copy" />
+        {i18n.t.common.copy}
+      </button>
+    </div>
+    <pre class="json-box">{SAMPLE_DOCKER_HOST_ENV}</pre>
   </div>
 {/if}
 
