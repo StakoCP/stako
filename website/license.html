@@ -3,20 +3,24 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>License (MIT) — Stako Control Panel</title>
-  <meta name="description" content="Lisensi MIT resmi Stako Control Panel." />
+  <title>Lisensi (MIT) — Stako Control Panel</title>
+  <meta name="description" content="Official MIT License for Stako Control Panel." />
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
+<body data-page-title="license.title">
   <header class="site-nav">
     <div class="container nav-inner">
       <a href="index.html" class="brand"><span class="brand-badge">S</span><span>Stako</span></a>
       <nav class="nav-links" aria-label="Primary">
-        <a href="index.html">Home</a>
-        <a href="about.html">About</a>
-        <a href="installation.html">Installation</a>
-        <a href="contact.html">Contact</a>
-        <a href="license.html" class="active">License</a>
+        <a href="index.html" data-i18n="nav.home">Beranda</a>
+        <a href="about.html" data-i18n="nav.about">Tentang</a>
+        <a href="installation.html" data-i18n="nav.installation">Instalasi</a>
+        <a href="contact.html" data-i18n="nav.contact">Kontak</a>
+        <a href="license.html" class="active" data-i18n="nav.license">Lisensi</a>
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang="id" aria-pressed="true">ID</button>
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+        </div>
         <a href="https://github.com/StakoCP/stako" target="_blank" rel="noopener" class="btn btn-sm">GitHub</a>
       </nav>
     </div>
@@ -24,8 +28,8 @@
 
   <section class="page-head">
     <div class="container">
-      <h1>Lisensi MIT</h1>
-      <p>Stako Control Panel dirilis sebagai perangkat lunak bebas dan sumber terbuka di bawah Lisensi MIT.</p>
+      <h1 data-i18n="license.h1">Lisensi MIT</h1>
+      <p data-i18n="license.subtitle">Stako Control Panel dirilis sebagai perangkat lunak bebas dan sumber terbuka di bawah Lisensi MIT.</p>
     </div>
   </section>
 
@@ -61,12 +65,14 @@ SOFTWARE.</pre>
     <div class="container footer-inner">
       <span>© 2026 StakoCP • Released under the MIT License</span>
       <div class="footer-links">
-        <a href="index.html">Home</a>
-        <a href="about.html">About</a>
-        <a href="installation.html">Installation</a>
-        <a href="contact.html">Contact</a>
+        <a href="index.html" data-i18n="nav.home">Beranda</a>
+        <a href="about.html" data-i18n="nav.about">Tentang</a>
+        <a href="installation.html" data-i18n="nav.installation">Instalasi</a>
+        <a href="contact.html" data-i18n="nav.contact">Kontak</a>
       </div>
     </div>
   </footer>
+
+  <script src="i18n.js"></script>
 </body>
 </html>

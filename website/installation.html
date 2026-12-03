@@ -3,20 +3,24 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Installation &amp; Simulator — Stako Control Panel</title>
-  <meta name="description" content="Simulator generator perintah install.sh Stako: pilih preset atau paket kustom dan salin perintah instalasi." />
+  <title>Instalasi &amp; Simulator — Stako Control Panel</title>
+  <meta name="description" content="Interactive install.sh command generator for Stako: choose a preset or custom packages and copy the command." />
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
+<body data-page-title="install.title">
   <header class="site-nav">
     <div class="container nav-inner">
       <a href="index.html" class="brand"><span class="brand-badge">S</span><span>Stako</span></a>
       <nav class="nav-links" aria-label="Primary">
-        <a href="index.html">Home</a>
-        <a href="about.html">About</a>
-        <a href="installation.html" class="active">Installation</a>
-        <a href="contact.html">Contact</a>
-        <a href="license.html">License</a>
+        <a href="index.html" data-i18n="nav.home">Beranda</a>
+        <a href="about.html" data-i18n="nav.about">Tentang</a>
+        <a href="installation.html" class="active" data-i18n="nav.installation">Instalasi</a>
+        <a href="contact.html" data-i18n="nav.contact">Kontak</a>
+        <a href="license.html" data-i18n="nav.license">Lisensi</a>
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang="id" aria-pressed="true">ID</button>
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+        </div>
         <a href="https://github.com/StakoCP/stako" target="_blank" rel="noopener" class="btn btn-sm">GitHub</a>
       </nav>
     </div>
@@ -24,44 +28,44 @@
 
   <section class="page-head">
     <div class="container">
-      <h1>Instalasi &amp; Simulator <code>install.sh</code></h1>
-      <p>Pilih preset atau centang paket yang ingin Anda install pada server Ubuntu 22.04 / 24.04 LTS. Parameter <code>install.sh</code> akan diperbarui otomatis dan siap disalin.</p>
+      <h1 data-i18n="install.h1">Instalasi &amp; Simulator install.sh</h1>
+      <p data-i18n="install.subtitle">Pilih preset atau centang paket yang ingin Anda install pada server Ubuntu 22.04 / 24.04 LTS. Parameter install.sh akan diperbarui otomatis dan siap disalin.</p>
     </div>
   </section>
 
   <main class="section">
     <div class="container">
       <div class="card">
-        <h3>1. Pilih Preset Profil</h3>
-        <p style="margin-bottom:14px;">Memilih preset otomatis menandai paket bawaan profil tersebut. Anda juga dapat mencentang/menghapus paket secara manual untuk mode <strong>Custom</strong>.</p>
+        <h3 data-i18n="install.step1">1. Pilih Preset Profil</h3>
+        <p style="margin-bottom:14px;" data-i18n="install.step1Desc">Memilih preset otomatis menandai paket bawaan profil tersebut. Anda juga dapat mencentang/menghapus paket secara manual untuk mode Custom.</p>
         <div class="preset-row">
           <button type="button" class="preset-btn" data-preset="basic">
-            Basic <span class="badge">Ringan</span>
+            <span data-i18n="install.presetBasic">Basic</span> <span class="badge" data-i18n="install.badgeLight">Ringan</span>
             <br /><small>Nginx, PHP 8.4, MariaDB, phpMyAdmin, SSL, Firewall</small>
           </button>
           <button type="button" class="preset-btn active" data-preset="standard">
-            Standard <span class="badge">Direkomendasikan</span>
+            <span data-i18n="install.presetStd">Standard</span> <span class="badge" data-i18n="install.badgeRec">Direkomendasikan</span>
             <br /><small>+ Apache2, PostgreSQL, Node.js, Docker, Redis, Mail, FTP, Restic</small>
           </button>
           <button type="button" class="preset-btn" data-preset="full">
-            Full <span class="badge">Lengkap</span>
+            <span data-i18n="install.presetFull">Full</span> <span class="badge" data-i18n="install.badgeFull">Lengkap</span>
             <br /><small>+ Multi-PHP 8.3/8.5, RabbitMQ, ClamAV, PowerDNS</small>
           </button>
           <button type="button" class="preset-btn" data-preset="custom" disabled>
-            Custom
-            <br /><small>Otomatis aktif saat memilih paket manual</small>
+            <span data-i18n="install.presetCustom">Custom</span>
+            <br /><small data-i18n="install.presetCustomDesc">Otomatis aktif saat memilih paket manual</small>
           </button>
         </div>
 
-        <h3>2. Pilih Paket &amp; Layanan</h3>
+        <h3 data-i18n="install.step2">2. Pilih Paket &amp; Layanan</h3>
         <div class="pkg-grid">
-          <label class="pkg-item"><input type="checkbox" data-pkg="openssh-server" data-label="OpenSSH Server" checked disabled /><span><strong>OpenSSH Server</strong><small>Wajib (Core)</small></span></label>
-          <label class="pkg-item"><input type="checkbox" data-pkg="nftables" data-label="nftables Firewall" checked disabled /><span><strong>nftables Firewall</strong><small>Wajib (Core)</small></span></label>
-          <label class="pkg-item"><input type="checkbox" data-pkg="fail2ban" data-label="Fail2ban IPS" checked disabled /><span><strong>Fail2ban</strong><small>Wajib (Core)</small></span></label>
-          <label class="pkg-item"><input type="checkbox" data-pkg="nginx" data-label="Nginx Web Server" checked disabled /><span><strong>Nginx</strong><small>Wajib (Core)</small></span></label>
-          <label class="pkg-item"><input type="checkbox" data-pkg="php84" data-label="PHP 8.4 FPM" checked disabled /><span><strong>PHP 8.4 FPM</strong><small>Wajib (Core)</small></span></label>
-          <label class="pkg-item"><input type="checkbox" data-pkg="mariadb" data-label="MariaDB + phpMyAdmin" checked disabled /><span><strong>MariaDB + phpMyAdmin</strong><small>Wajib (Core)</small></span></label>
-          <label class="pkg-item"><input type="checkbox" data-pkg="certbot" data-label="Certbot SSL" checked disabled /><span><strong>Certbot (Let's Encrypt)</strong><small>Wajib (Core)</small></span></label>
+          <label class="pkg-item"><input type="checkbox" data-pkg="openssh-server" data-label="OpenSSH Server" checked disabled /><span><strong>OpenSSH Server</strong><small data-i18n="install.coreReq">Wajib (Core)</small></span></label>
+          <label class="pkg-item"><input type="checkbox" data-pkg="nftables" data-label="nftables Firewall" checked disabled /><span><strong>nftables Firewall</strong><small data-i18n="install.coreReq">Wajib (Core)</small></span></label>
+          <label class="pkg-item"><input type="checkbox" data-pkg="fail2ban" data-label="Fail2ban IPS" checked disabled /><span><strong>Fail2ban</strong><small data-i18n="install.coreReq">Wajib (Core)</small></span></label>
+          <label class="pkg-item"><input type="checkbox" data-pkg="nginx" data-label="Nginx Web Server" checked disabled /><span><strong>Nginx</strong><small data-i18n="install.coreReq">Wajib (Core)</small></span></label>
+          <label class="pkg-item"><input type="checkbox" data-pkg="php84" data-label="PHP 8.4 FPM" checked disabled /><span><strong>PHP 8.4 FPM</strong><small data-i18n="install.coreReq">Wajib (Core)</small></span></label>
+          <label class="pkg-item"><input type="checkbox" data-pkg="mariadb" data-label="MariaDB + phpMyAdmin" checked disabled /><span><strong>MariaDB + phpMyAdmin</strong><small data-i18n="install.coreReq">Wajib (Core)</small></span></label>
+          <label class="pkg-item"><input type="checkbox" data-pkg="certbot" data-label="Certbot SSL" checked disabled /><span><strong>Certbot (Let's Encrypt)</strong><small data-i18n="install.coreReq">Wajib (Core)</small></span></label>
 
           <label class="pkg-item"><input type="checkbox" data-pkg="apache2" data-label="Apache2 (Hybrid Backend)" /><span><strong>Apache2</strong><small>--with-apache</small></span></label>
           <label class="pkg-item"><input type="checkbox" data-pkg="postgresql" data-label="PostgreSQL + phpPgAdmin" /><span><strong>PostgreSQL + phpPgAdmin</strong><small>--with-postgres</small></span></label>
@@ -77,27 +81,27 @@
           <label class="pkg-item"><input type="checkbox" data-pkg="dns" data-label="PowerDNS Authoritative Server" /><span><strong>PowerDNS Server</strong><small>--with-dns</small></span></label>
         </div>
 
-        <h3>3. Opsi Tambahan</h3>
+        <h3 data-i18n="install.step3">3. Opsi Tambahan</h3>
         <div class="form-row">
           <label>
-            Versi Release:
-            <input type="text" id="opt-version" class="form-control" value="latest" placeholder="latest atau v1.0.0" />
+            <span data-i18n="install.verLabel">Versi Release:</span>
+            <input type="text" id="opt-version" class="form-control" value="latest" placeholder="latest / v0.3.0" />
           </label>
-          <label class="pkg-item"><input type="checkbox" id="opt-update" /><span>Update Binary Saja (<code>--update</code>)</span></label>
-          <label class="pkg-item"><input type="checkbox" id="opt-skip-upgrade" /><span>Lewati <code>apt upgrade</code> (<code>--skip-upgrade</code>)</span></label>
-          <label class="pkg-item"><input type="checkbox" id="opt-dry-run" /><span>Simulasi Dry-Run (<code>--dry-run</code>)</span></label>
+          <label class="pkg-item"><input type="checkbox" id="opt-update" /><span data-i18n="install.optUpdate">Update Binary Saja (--update)</span></label>
+          <label class="pkg-item"><input type="checkbox" id="opt-skip-upgrade" /><span data-i18n="install.optSkip">Lewati apt upgrade (--skip-upgrade)</span></label>
+          <label class="pkg-item"><input type="checkbox" id="opt-dry-run" /><span data-i18n="install.optDry">Simulasi Dry-Run (--dry-run)</span></label>
         </div>
 
         <div class="cmd-header">
-          <h3>4. Perintah Instalasi Siap Pakai</h3>
+          <h3 data-i18n="install.step4">4. Perintah Instalasi Siap Pakai</h3>
           <div>
             <span id="copy-status" class="copy-toast"></span>
-            <button type="button" id="copy-install-cmd" class="btn btn-primary btn-sm">Salin Perintah</button>
+            <button type="button" id="copy-install-cmd" class="btn btn-primary btn-sm" data-i18n="install.copyBtn">Salin Perintah</button>
           </div>
         </div>
         <pre id="install-cmd-output" class="cmd-box"></pre>
 
-        <h3 style="margin-top:18px;">Ringkasan Simulasi Paket</h3>
+        <h3 style="margin-top:18px;" data-i18n="install.planTitle">Ringkasan Simulasi Paket</h3>
         <pre id="install-plan-output" class="cmd-box"></pre>
       </div>
     </div>
@@ -107,14 +111,15 @@
     <div class="container footer-inner">
       <span>© 2026 StakoCP • Released under the MIT License</span>
       <div class="footer-links">
-        <a href="index.html">Home</a>
-        <a href="about.html">About</a>
-        <a href="contact.html">Contact</a>
-        <a href="license.html">License</a>
+        <a href="index.html" data-i18n="nav.home">Beranda</a>
+        <a href="about.html" data-i18n="nav.about">Tentang</a>
+        <a href="contact.html" data-i18n="nav.contact">Kontak</a>
+        <a href="license.html" data-i18n="nav.license">Lisensi</a>
       </div>
     </div>
   </footer>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
