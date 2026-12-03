@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.3.0 (2026-12-03)
+
+### Features
+- **VPS Traffic & Bandwidth Analytics (`#/traffic`):**
+  - Added `GET /api/v1/monitoring/traffic` and Admin Traffic Analytics view showing live Inbound RX / Outbound TX rates (`/proc/net/dev`), TCP socket states (`/proc/net/tcp`), per-domain HTTP traffic & status code breakdown, Top 10 client IPs, and optional 1-click `vnStat` 14-day / 6-month history charts.
+- **Docker Rebuild Live Indicator & Host Services Guide:**
+  - Added live rebuilding spinner badges, auto-polling job status every 2.5s, and completion/failure notifications directly on the Docker page (`DockerView.svelte`).
+  - Added dedicated **Host Services Guide** tab in Docker explaining `host.docker.internal`, Compose `extra_hosts`, PostgreSQL, MariaDB, Redis, and RabbitMQ setup.
+  - Auto-injected `--add-host=host.docker.internal:host-gateway` on managed containers.
+- **Domains, App Installer & Docs:**
+  - Added 4 new 1-click app installers: **Flarum**, **PrestaShop**, **OpenCart**, and **Moodle**.
+  - Displayed copyable **Domain ID** with 1-click copy button in Domains table and Edit modal.
+  - Added dedicated **Custom Domain & SaaS** tab in Docs (`DocsView.svelte`) and `docs/CUSTOM_DOMAIN_SAAS.md`.
+  - Displayed active Stako version badge in the sidebar brand.
+
+### Fixes
+- **Docker-to-Host Database, Redis & Mail Connectivity:**
+  - Updated `nftables` (`renderNftables` + `fw_docker_db_v2_applied` startup sync) to allow local Docker bridges (`docker0` / `br-*`) to access host ports `587`, `3306`, `5432`, `5672`, and `6379-6499` while keeping them blocked from WAN.
+  - Synced PostgreSQL `remote_hosts` to `pg_hba.conf` (auto-expanding `172.17.0.1` to `172.16.0.0/12`), MariaDB `remote_hosts` to `172.17.0.%` / `172.18.0.%`, and changed managed Redis instances to `bind 0.0.0.0 ::`.
+- **Domains, GoAccess, Installer & Account UI:**
+  - Allowed wildcard domain aliases (`*.domain.com`) in `ValidateDomainAlias`.
+  - Stripped GoAccess `stderr` progress output and added `--no-progress` so Domain Analytics JSON renders cleanly (renamed tab to **Analytics**).
+  - Fixed `update.sh` `--from-source` support to rebuild both frontend (`web/dist`) and Go binaries, and bypassed raw GitHub CDN cache in `install.sh`.
+  - Fixed `TypeError: Cannot read properties of null (reading 'trim')` in `AccountView.svelte` when creating API keys.
+
 ## v0.2.0 (2026-12-01)
 
 ### Features
