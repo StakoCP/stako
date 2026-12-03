@@ -306,9 +306,11 @@ RABBITMQ_URL="amqp://app_mq:mq_password@host.docker.internal:5672/app"`;
     name: string;
     status: JobStatus;
     error?: string | null;
+    log?: string;
   }
 
   let rebuildStates = $state<Record<string, RebuildState>>({});
+  let rebuildLogTarget = $state<RebuildState | null>(null);
   let rebuildPollTimer: ReturnType<typeof setInterval> | null = null;
 
   let activeRebuildCount = $derived(
@@ -340,14 +342,14 @@ RABBITMQ_URL="amqp://app_mq:mq_password@host.docker.internal:5672/app"`;
         try {
           const job = await api.get<Job>(`/jobs/${state.jobId}`);
           if (job.status === 'succeeded') {
-            rebuildStates[containerId] = { ...state, status: 'succeeded', error: null };
+            rebuildStates[containerId] = { ...state, status: 'succeeded', error: null, log: job.log };
             anyFinished = true;
             toast.success(fmt(i18n.t.docker.rebuildSucceeded, { name: state.name }), {
               href: `#/jobs/${state.jobId}`,
               label: i18n.t.docker.viewJob,
             });
           } else if (job.status === 'failed') {
-            rebuildStates[containerId] = { ...state, status: 'failed', error: job.error };
+            rebuildStates[containerId] = { ...state, status: 'failed', error: job.error, log: job.log };
             anyFinished = true;
             toast.error(
               fmt(i18n.t.docker.rebuildFailed, {
@@ -872,9 +874,14 @@ RABBITMQ_URL="amqp://app_mq:mq_password@host.docker.internal:5672/app"`;
                         </button>
                       </span>
                     {:else if rb.status === 'failed'}
-                      <a href={`#/jobs/${rb.jobId}`} class="badge badge-danger">
-                        {i18n.t.docker.rebuildFailedBadge}
-                      </a>
+                      <button
+                        type="button"
+                        class="badge badge-danger"
+                        title={i18n.t.docker.viewRebuildLog}
+                        onclick={() => (rebuildLogTarget = rb)}
+                      >
+                        {i18n.t.docker.rebuildFailedBadge} — {i18n.t.docker.viewRebuildLog}
+                      </button>
                       <button
                         type="button"
                         class="rebuild-dismiss-btn"
@@ -1773,6 +1780,30 @@ RABBITMQ_URL="amqp://app_mq:mq_password@host.docker.internal:5672/app"`;
     </button>
     <button type="submit" form="edit-container-form" class="btn btn-primary" disabled={eSaving}>
       {eSaving ? i18n.t.common.loading : i18n.t.common.save}
+    </button>
+  {/snippet}
+</Modal>
+
+<Modal
+  open={rebuildLogTarget !== null}
+  title={rebuildLogTarget ? fmt(i18n.t.docker.rebuildLogTitle, { name: rebuildLogTarget.name }) : ''}
+  size="lg"
+  onclose={() => (rebuildLogTarget = null)}
+>
+  {#if rebuildLogTarget}
+    {#if rebuildLogTarget.error}
+      <div class="alert alert-danger mb-3" role="alert">{rebuildLogTarget.error}</div>
+    {/if}
+    <pre class="log-box">{rebuildLogTarget.log || i18n.t.docker.noLogs}</pre>
+  {/if}
+  {#snippet footer()}
+    {#if rebuildLogTarget}
+      <a href={`#/jobs/${rebuildLogTarget.jobId}`} class="btn btn-sm">
+        {i18n.t.docker.viewJob}
+      </a>
+    {/if}
+    <button type="button" class="btn btn-sm btn-primary" onclick={() => (rebuildLogTarget = null)}>
+      {i18n.t.common.close}
     </button>
   {/snippet}
 </Modal>

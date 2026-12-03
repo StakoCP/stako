@@ -752,6 +752,9 @@ func (s *Server) runBlueGreenRebuildJob(ctx context.Context, _ *store.Job, paylo
 		return err
 	}
 	if !resp.OK {
+		if resp.Output != "" {
+			logf("output:\n%s", resp.Output)
+		}
 		return fmt.Errorf("%s", resp.Error)
 	}
 	if resp.Output != "" {

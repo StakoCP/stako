@@ -157,8 +157,9 @@ func runDockerRebuildGreen(resp agentproto.Response, dryRun bool, logger *slog.L
 		for time.Now().Before(deadline) {
 			stRes := runDockerUser(agentproto.Response{}, false, logger, username, "inspect", "-f", "{{.State.Running}}", greenName)
 			if !stRes.OK || strings.TrimSpace(stRes.Output) != "true" {
-				logRes := runDockerUser(agentproto.Response{}, false, logger, username, "logs", "--tail", "30", greenName)
+				logRes := runDockerUser(agentproto.Response{}, false, logger, username, "logs", "--tail", "100", greenName)
 				_ = runDockerUser(agentproto.Response{}, false, logger, username, "rm", "-f", greenName)
+				resp.Output = strings.TrimSpace(logRes.Output)
 				resp.Error = fmt.Sprintf("green container exited during startup; live container preserved. Logs: %s", strings.TrimSpace(logRes.Output))
 				return resp
 			}
@@ -176,8 +177,9 @@ func runDockerRebuildGreen(resp agentproto.Response, dryRun bool, logger *slog.L
 			time.Sleep(500 * time.Millisecond)
 		}
 		if !ready {
-			logRes := runDockerUser(agentproto.Response{}, false, logger, username, "logs", "--tail", "30", greenName)
+			logRes := runDockerUser(agentproto.Response{}, false, logger, username, "logs", "--tail", "100", greenName)
 			_ = runDockerUser(agentproto.Response{}, false, logger, username, "rm", "-f", greenName)
+			resp.Output = strings.TrimSpace(logRes.Output)
 			resp.Error = fmt.Sprintf("green container did not become ready on %s within 60s; live container preserved. Logs: %s", addr, strings.TrimSpace(logRes.Output))
 			return resp
 		}
