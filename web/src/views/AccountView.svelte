@@ -242,16 +242,17 @@
       return;
     }
     const body: Record<string, unknown> = {
-      name: kName.trim(),
+      name: String(kName ?? '').trim(),
       scopes,
     };
-    const ips = kAllowedIps
+    const ips = String(kAllowedIps ?? '')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
     if (ips.length > 0) body.allowed_ips = ips;
-    const days = Number(kExpiresDays);
-    if (kExpiresDays.trim() && Number.isFinite(days) && days > 0) {
+    const expStr = String(kExpiresDays ?? '').trim();
+    const days = Number(expStr);
+    if (expStr && Number.isFinite(days) && days > 0) {
       body.expires_in_days = days;
     }
 
