@@ -1324,6 +1324,12 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		}
 		return r
 
+	case agentproto.CmdDockerRebuildGreen:
+		return runDockerRebuildGreen(resp, dryRun, logger, req.Args)
+
+	case agentproto.CmdDockerSwapCleanup:
+		return runDockerSwapCleanup(resp, dryRun, logger, req.Args)
+
 	case agentproto.CmdDockerAction:
 		username, _ := req.Args["username"].(string)
 		name, _ := req.Args["name"].(string)

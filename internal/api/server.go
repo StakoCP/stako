@@ -60,6 +60,7 @@ func NewServer(cfg Config) *Server {
 		absTimeout:   12 * time.Hour,
 	}
 	if s.store != nil && s.jobs != nil {
+		s.jobs.RegisterHandler("docker.rebuild_bg", s.runBlueGreenRebuildJob)
 		ctx := context.Background()
 		if v, _ := s.store.GetSetting(ctx, "fw_docker_db_v2_applied"); v != "true" {
 			if rules, err := s.store.ListFirewallRules(ctx); err == nil && len(rules) > 0 {

@@ -26,6 +26,7 @@ func New(sockPath string, dryRun bool) *Client {
 func commandTimeout(cmd string) time.Duration {
 	switch cmd {
 	case agentproto.CmdDockerRun,
+		agentproto.CmdDockerRebuildGreen,
 		agentproto.CmdDockerCompose,
 		agentproto.CmdCatalogInstall,
 		agentproto.CmdBackupRun,

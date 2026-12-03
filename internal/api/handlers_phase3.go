@@ -14,6 +14,7 @@ import (
 	"github.com/StakoCP/stako/internal/agentproto"
 	"github.com/StakoCP/stako/internal/catalog"
 	"github.com/StakoCP/stako/internal/crypto"
+	"github.com/StakoCP/stako/internal/render"
 	"github.com/StakoCP/stako/internal/store"
 )
 
@@ -605,26 +606,247 @@ func (s *Server) handleRebuildContainer(w http.ResponseWriter, r *http.Request) 
 	}
 	owner, _ := s.store.GetUserByID(r.Context(), c.UserID)
 	envMap, _ := s.decryptEnvMap(c.EnvEnc)
+
+	// Check if eligible for Blue-Green zero-downtime rebuild:
+	// running container with at least one 127.0.0.1:<hostPort>:<containerPort> mapping.
+	var greenPorts []string
+	portSwaps := map[string]string{} // "127.0.0.1:old" -> "127.0.0.1:new"
+	var healthHostPort int
+	if c.Status == "running" && len(c.Ports) > 0 {
+		used := map[int]bool{}
+		for _, p := range c.Ports {
+			hp, cp := parseHostAndContainerPort(p)
+			if hp > 0 {
+				used[hp] = true
+			}
+			if hp > 0 && cp > 0 && strings.HasPrefix(strings.TrimSpace(p), "127.0.0.1:") {
+				newHP := s.allocateDockerHostPort(r.Context(), used)
+				if newHP > 0 {
+					used[newHP] = true
+					greenPorts = append(greenPorts, fmt.Sprintf("127.0.0.1:%d:%d", newHP, cp))
+					portSwaps[fmt.Sprintf("127.0.0.1:%d", hp)] = fmt.Sprintf("127.0.0.1:%d", newHP)
+					if healthHostPort == 0 {
+						healthHostPort = newHP
+					}
+					continue
+				}
+			}
+			greenPorts = append(greenPorts, p)
+		}
+	}
+
 	var jobID *string
-	if j, err := s.jobs.Enqueue(r.Context(), "docker.run", ac.User.ID, map[string]any{
-		"username":    owner.Username,
-		"name":        c.Name,
-		"image":       c.Image,
-		"repo_url":    c.RepoURL,
-		"repo_branch": c.RepoBranch,
-		"dockerfile":  c.Dockerfile,
-		"local_path":  c.LocalPath,
-		"ports":       c.Ports,
-		"volumes":     c.Volumes,
-		"cpu_limit":   c.CPULimit,
-		"memory_mb":   c.MemoryMB,
-		"env":         envMap,
-	}); err == nil {
-		jobID = &j.ID
+	if len(portSwaps) > 0 {
+		if j, err := s.jobs.Enqueue(r.Context(), "docker.rebuild_bg", ac.User.ID, map[string]any{
+			"container_id":     c.ID,
+			"username":         owner.Username,
+			"name":             c.Name,
+			"green_name":       c.Name + "-green",
+			"image":            c.Image,
+			"repo_url":         c.RepoURL,
+			"repo_branch":      c.RepoBranch,
+			"dockerfile":       c.Dockerfile,
+			"local_path":       c.LocalPath,
+			"ports":            greenPorts,
+			"port_swaps":       portSwaps,
+			"health_host_port": healthHostPort,
+			"volumes":          c.Volumes,
+			"cpu_limit":        c.CPULimit,
+			"memory_mb":        c.MemoryMB,
+			"env":              envMap,
+		}); err == nil {
+			jobID = &j.ID
+		}
+	} else {
+		if j, err := s.jobs.Enqueue(r.Context(), "docker.run", ac.User.ID, map[string]any{
+			"username":    owner.Username,
+			"name":        c.Name,
+			"image":       c.Image,
+			"repo_url":    c.RepoURL,
+			"repo_branch": c.RepoBranch,
+			"dockerfile":  c.Dockerfile,
+			"local_path":  c.LocalPath,
+			"ports":       c.Ports,
+			"volumes":     c.Volumes,
+			"cpu_limit":   c.CPULimit,
+			"memory_mb":   c.MemoryMB,
+			"env":         envMap,
+		}); err == nil {
+			jobID = &j.ID
+		}
 	}
 	_ = s.store.UpdateContainerStatus(r.Context(), c.ID, "running")
-	s.audit(r, ac.User, "docker.rebuild", "container", c.ID, "success", map[string]any{"repo_url": c.RepoURL, "local_path": c.LocalPath})
-	WriteJSON(w, http.StatusAccepted, map[string]any{"job_id": jobID})
+	s.audit(r, ac.User, "docker.rebuild", "container", c.ID, "success", map[string]any{
+		"repo_url":   c.RepoURL,
+		"local_path": c.LocalPath,
+		"blue_green": len(portSwaps) > 0,
+	})
+	WriteJSON(w, http.StatusAccepted, map[string]any{"job_id": jobID, "blue_green": len(portSwaps) > 0})
+}
+
+func (s *Server) applyDomainVhostSync(ctx context.Context, d *store.Domain) error {
+	owner, err := s.store.GetUserByID(ctx, d.UserID)
+	if err != nil {
+		return err
+	}
+	rules, _ := s.store.ListProxyRules(ctx, d.ID)
+	ruleData := make([]render.ProxyRuleData, len(rules))
+	for i, pr := range rules {
+		ruleData[i] = render.ProxyRuleData{
+			Path: pr.Path, Upstream: pr.Upstream, WebSocket: pr.WebSocket, SSE: pr.SSE, GRPC: pr.GRPC,
+		}
+	}
+	var v4, v6 string
+	if d.IPv4ID != nil {
+		if ip, err := s.store.GetIP(ctx, *d.IPv4ID); err == nil {
+			v4 = ip.IP
+		}
+	}
+	if d.IPv6ID != nil {
+		if ip, err := s.store.GetIP(ctx, *d.IPv6ID); err == nil {
+			v6 = ip.IP
+		}
+	}
+	vData := render.DomainVhostData{
+		Username: owner.Username, Domain: d.Domain, Aliases: d.Aliases,
+		Stack: d.Stack, Template: d.Template, Docroot: d.Docroot,
+		PHPVersion: d.PHPVersion, SSLEnabled: d.SSLEnabled,
+		ForceHTTPS: d.ForceHTTPS, HSTS: d.HSTS,
+		ListenIPv4: v4, ListenIPv6: v6, ProxyTarget: d.ProxyTarget, ProxyRules: ruleData,
+	}
+	var nginxConf, apacheConf string
+	if d.Stack == "nginx" || d.Stack == "nginx_apache" || d.Stack == "" {
+		nginxConf, _ = render.RenderNginxVhost(vData)
+	}
+	if d.Stack == "apache2" || d.Stack == "nginx_apache" {
+		apacheConf, _ = render.RenderApacheVhost(vData)
+	}
+	resp, err := s.agent.Call(ctx, agentproto.CmdDomainApply, map[string]any{
+		"username":    owner.Username,
+		"domain":      d.Domain,
+		"docroot":     d.Docroot,
+		"stack":       d.Stack,
+		"template":    d.Template,
+		"php_version": d.PHPVersion,
+		"nginx_conf":  nginxConf,
+		"apache_conf": apacheConf,
+	})
+	if err != nil {
+		return err
+	}
+	if !resp.OK {
+		return fmt.Errorf("domain apply failed: %s", resp.Error)
+	}
+	return nil
+}
+
+func (s *Server) runBlueGreenRebuildJob(ctx context.Context, _ *store.Job, payload map[string]any, logf func(string, ...any)) error {
+	containerID, _ := payload["container_id"].(string)
+	username, _ := payload["username"].(string)
+	name, _ := payload["name"].(string)
+	greenName, _ := payload["green_name"].(string)
+
+	logf("building and starting green container %s while %s serves live traffic", greenName, name)
+	resp, err := s.agent.Call(ctx, agentproto.CmdDockerRebuildGreen, payload)
+	if err != nil {
+		return err
+	}
+	if !resp.OK {
+		return fmt.Errorf("%s", resp.Error)
+	}
+	if resp.Output != "" {
+		logf("%s", resp.Output)
+	}
+
+	// Update container ports in store
+	c, err := s.store.GetContainer(ctx, containerID)
+	if err == nil {
+		var newPorts []string
+		if rawPorts, ok := payload["ports"].([]any); ok {
+			for _, p := range rawPorts {
+				if ps, ok := p.(string); ok && ps != "" {
+					newPorts = append(newPorts, ps)
+				}
+			}
+		}
+		if len(newPorts) > 0 {
+			_ = s.store.UpdateContainerDomainAndPorts(ctx, c.ID, c.DomainID, newPorts)
+		}
+	}
+
+	// Swap all matching domain proxy targets & proxy rules from old loopback port -> new green port
+	swaps := map[string]string{}
+	if rawSwaps, ok := payload["port_swaps"].(map[string]any); ok {
+		for k, v := range rawSwaps {
+			if vs, ok := v.(string); ok && vs != "" {
+				swaps[k] = vs
+			}
+		}
+	}
+	replaceUpstream := func(cur string) (string, bool) {
+		trimmed := strings.TrimSpace(cur)
+		for oldAddr, newAddr := range swaps {
+			if trimmed == oldAddr || trimmed == "http://"+oldAddr {
+				if strings.HasPrefix(trimmed, "http://") {
+					return "http://" + newAddr, true
+				}
+				return newAddr, true
+			}
+		}
+		return cur, false
+	}
+
+	if len(swaps) > 0 {
+		domains, _, _ := s.store.ListDomains(ctx, nil, nil, "", 500, 0)
+		for i := range domains {
+			d := domains[i]
+			changed := false
+			if next, ok := replaceUpstream(d.ProxyTarget); ok {
+				d.ProxyTarget = next
+				_ = s.store.UpdateDomain(ctx, &d)
+				changed = true
+			}
+			rules, _ := s.store.ListProxyRules(ctx, d.ID)
+			for _, pr := range rules {
+				if next, ok := replaceUpstream(pr.Upstream); ok {
+					_ = s.store.DeleteProxyRule(ctx, d.ID, pr.ID)
+					_ = s.store.CreateProxyRule(ctx, &store.ProxyRule{
+						ID:        pr.ID,
+						DomainID:  pr.DomainID,
+						Path:      pr.Path,
+						Upstream:  next,
+						WebSocket: pr.WebSocket,
+						SSE:       pr.SSE,
+						GRPC:      pr.GRPC,
+					})
+					changed = true
+				}
+			}
+			if changed {
+				logf("reloading nginx for %s onto green upstream", d.Domain)
+				if err := s.applyDomainVhostSync(ctx, &d); err != nil {
+					logf("warning: failed to reload nginx for %s: %v", d.Domain, err)
+				}
+			}
+		}
+	}
+
+	logf("removing old container %s and promoting %s", name, greenName)
+	cleanResp, cleanErr := s.agent.Call(ctx, agentproto.CmdDockerSwapCleanup, map[string]any{
+		"username":   username,
+		"name":       name,
+		"green_name": greenName,
+	})
+	if cleanErr != nil {
+		return cleanErr
+	}
+	if !cleanResp.OK {
+		return fmt.Errorf("swap cleanup failed: %s", cleanResp.Error)
+	}
+	if cleanResp.Output != "" {
+		logf("%s", cleanResp.Output)
+	}
+	return nil
 }
 
 func (s *Server) handleContainerAction(action string) http.HandlerFunc {

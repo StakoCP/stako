@@ -15,19 +15,30 @@ import (
 	"github.com/StakoCP/stako/internal/store"
 )
 
+type JobHandler func(ctx context.Context, j *store.Job, payload map[string]any, logf func(string, ...any)) error
+
 type Queue struct {
-	store *store.Store
-	agent *agentclient.Client
-	ch    chan string
-	wg    sync.WaitGroup
+	store    *store.Store
+	agent    *agentclient.Client
+	ch       chan string
+	wg       sync.WaitGroup
+	mu       sync.RWMutex
+	handlers map[string]JobHandler
 }
 
 func NewQueue(s *store.Store, a *agentclient.Client) *Queue {
 	return &Queue{
-		store: s,
-		agent: a,
-		ch:    make(chan string, 128),
+		store:    s,
+		agent:    a,
+		ch:       make(chan string, 128),
+		handlers: map[string]JobHandler{},
 	}
+}
+
+func (q *Queue) RegisterHandler(jobType string, fn JobHandler) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.handlers[jobType] = fn
 }
 
 func (q *Queue) Start(ctx context.Context) {
@@ -94,6 +105,27 @@ func (q *Queue) runOne(ctx context.Context, id string) {
 
 	var payload map[string]any
 	_ = json.Unmarshal(j.Payload, &payload)
+
+	q.mu.RLock()
+	customFn := q.handlers[j.Type]
+	q.mu.RUnlock()
+	if customFn != nil {
+		err := customFn(ctx, j, payload, logf)
+		fin := time.Now().UTC()
+		j.FinishedAt = &fin
+		if err != nil {
+			errMsg := err.Error()
+			logf("error: %s", errMsg)
+			j.Status = "failed"
+			j.Error = &errMsg
+		} else {
+			logf("completed successfully")
+			j.Status = "succeeded"
+		}
+		j.Log = strings.Join(logs, "\n")
+		_ = q.store.UpdateJob(ctx, j)
+		return
+	}
 
 	var cmd string
 	switch j.Type {

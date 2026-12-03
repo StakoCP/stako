@@ -387,7 +387,7 @@ RABBITMQ_URL="amqp://app_mq:mq_password@host.docker.internal:5672/app"`;
       const res = await api.get<{ items: Job[] }>('/jobs?limit=25');
       let found = false;
       for (const job of res.items ?? []) {
-        if (job.type !== 'docker.run') continue;
+        if (job.type !== 'docker.run' && job.type !== 'docker.rebuild_bg') continue;
         if (job.status !== 'queued' && job.status !== 'running') continue;
         const jobName = typeof job.payload?.name === 'string' ? job.payload.name : '';
         if (!jobName) continue;
