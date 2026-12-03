@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
+	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -285,6 +288,98 @@ func sanitizeGoAccessJSON(raw string) string {
 		return trimmed[start : end+1]
 	}
 	return trimmed
+}
+
+func normalizePostgresCIDR(raw string) []string {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "localhost" || s == "127.0.0.1" || s == "::1" {
+		return nil
+	}
+	if s == "%" || s == "*" || s == "0.0.0.0/0" {
+		return []string{"0.0.0.0/0"}
+	}
+	if strings.Contains(s, "/") {
+		if _, _, err := net.ParseCIDR(s); err == nil {
+			return []string{s}
+		}
+		return nil
+	}
+	ip := net.ParseIP(s)
+	if ip == nil {
+		return nil
+	}
+	if ip.To4() != nil {
+		// If user entered Docker's default gateway 172.17.0.1, also allow Docker bridge subnets 172.16.0.0/12
+		if s == "172.17.0.1" {
+			return []string{"172.17.0.1/32", "172.16.0.0/12"}
+		}
+		return []string{s + "/32"}
+	}
+	return []string{s + "/128"}
+}
+
+func applyPostgresRemoteHosts(dbName, dbUser string, rawHosts []any, logger *slog.Logger) {
+	seen := map[string]bool{}
+	var cidrs []string
+	for _, h := range rawHosts {
+		hs, _ := h.(string)
+		for _, c := range normalizePostgresCIDR(hs) {
+			if !seen[c] {
+				seen[c] = true
+				cidrs = append(cidrs, c)
+			}
+		}
+	}
+	if len(cidrs) == 0 {
+		return
+	}
+	tag := "# stako-db:" + dbName
+	for _, md := range pgMainDirs() {
+		hbaPath := filepath.Join(md, "pg_hba.conf")
+		b, err := os.ReadFile(hbaPath)
+		if err != nil {
+			continue
+		}
+		var filtered []string
+		for _, l := range strings.Split(string(b), "\n") {
+			if !strings.Contains(l, tag) {
+				filtered = append(filtered, l)
+			}
+		}
+		for _, c := range cidrs {
+			filtered = append(filtered, fmt.Sprintf("host %s %s %s scram-sha-256 %s", dbName, dbUser, c, tag))
+		}
+		if err := os.WriteFile(hbaPath, []byte(strings.Join(filtered, "\n")), 0o640); err != nil && logger != nil {
+			logger.Warn("failed to update pg_hba.conf", "path", hbaPath, "err", err)
+		}
+	}
+	_ = exec.Command("systemctl", "reload-or-restart", "postgresql").Run()
+}
+
+func removePostgresRemoteHosts(dbName string, logger *slog.Logger) {
+	tag := "# stako-db:" + dbName
+	for _, md := range pgMainDirs() {
+		hbaPath := filepath.Join(md, "pg_hba.conf")
+		b, err := os.ReadFile(hbaPath)
+		if err != nil {
+			continue
+		}
+		var filtered []string
+		changed := false
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.Contains(l, tag) {
+				changed = true
+				continue
+			}
+			filtered = append(filtered, l)
+		}
+		if changed {
+			if err := os.WriteFile(hbaPath, []byte(strings.Join(filtered, "\n")), 0o640); err != nil && logger != nil {
+				logger.Warn("failed to clean pg_hba.conf", "path", hbaPath, "err", err)
+			}
+		}
+	}
+	_ = exec.Command("systemctl", "reload-or-restart", "postgresql").Run()
 }
 
 func collectDomainHTTPStats(args map[string]any) ([]map[string]any, []map[string]any, map[string]any) {

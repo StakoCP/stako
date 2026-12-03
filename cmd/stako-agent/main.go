@@ -860,7 +860,13 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			if r := runExec(resp, false, logger, "sudo", "-u", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-c", roleSQL); !r.OK {
 				return r
 			}
-			return runExec(resp, false, logger, "sudo", "-u", "postgres", "createdb", "-O", dbUser, dbName)
+			r := runExec(resp, false, logger, "sudo", "-u", "postgres", "createdb", "-O", dbUser, dbName)
+			if r.OK {
+				if rawHosts, ok := req.Args["remote_hosts"].([]any); ok && len(rawHosts) > 0 {
+					applyPostgresRemoteHosts(dbName, dbUser, rawHosts, logger)
+				}
+			}
+			return r
 		}
 		if dryRun {
 			return runExec(resp, true, logger, "mariadb", "-e", "CREATE DATABASE IF NOT EXISTS `"+dbName+"`;")
@@ -892,6 +898,7 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			return resp
 		}
 		if engine == "postgres" {
+			removePostgresRemoteHosts(dbName, logger)
 			return runExec(resp, dryRun, logger, "sudo", "-u", "postgres", "dropdb", "--if-exists", dbName)
 		}
 		return runExec(resp, dryRun, logger, "mariadb", "-e", "DROP DATABASE IF EXISTS `"+dbName+"`;")
@@ -1253,7 +1260,7 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			}
 			_ = runDockerUser(agentproto.Response{}, false, logger, username, "rm", "-f", name)
 		}
-		args := []string{"run", "-d", "--name", name, "--restart", "unless-stopped", "--security-opt", "no-new-privileges", "--cap-drop=ALL", "--log-driver", "json-file", "--log-opt", "max-size=10m", "--log-opt", "max-file=3"}
+		args := []string{"run", "-d", "--name", name, "--restart", "unless-stopped", "--add-host=host.docker.internal:host-gateway", "--security-opt", "no-new-privileges", "--cap-drop=ALL", "--log-driver", "json-file", "--log-opt", "max-size=10m", "--log-opt", "max-file=3"}
 		if cpuLimit != "" {
 			args = append(args, "--cpus", cpuLimit)
 		}

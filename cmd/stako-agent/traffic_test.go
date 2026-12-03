@@ -53,3 +53,15 @@ func TestSanitizeGoAccessJSON(t *testing.T) {
 		t.Fatalf("sanitizeGoAccessJSON = %q, want %q", got, want)
 	}
 }
+
+func TestNormalizePostgresCIDR(t *testing.T) {
+	if got := normalizePostgresCIDR("127.0.0.1"); len(got) != 0 {
+		t.Fatalf("expected nil for 127.0.0.1, got %v", got)
+	}
+	if got := normalizePostgresCIDR("172.17.0.1"); len(got) != 2 || got[0] != "172.17.0.1/32" || got[1] != "172.16.0.0/12" {
+		t.Fatalf("unexpected docker gateway cidrs: %v", got)
+	}
+	if got := normalizePostgresCIDR("10.3.0.96"); len(got) != 1 || got[0] != "10.3.0.96/32" {
+		t.Fatalf("unexpected ip cidr: %v", got)
+	}
+}
