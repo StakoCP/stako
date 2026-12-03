@@ -1551,7 +1551,7 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			persistLine = "save 900 1\nsave 300 10\nappendonly yes"
 		}
 		redisConf := fmt.Sprintf(`# Managed by Stako. Do not edit manually.
-bind 127.0.0.1 ::1
+bind 0.0.0.0 ::
 port %d
 requirepass %s
 maxmemory %dmb

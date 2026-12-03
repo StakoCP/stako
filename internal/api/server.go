@@ -61,12 +61,12 @@ func NewServer(cfg Config) *Server {
 	}
 	if s.store != nil && s.jobs != nil {
 		ctx := context.Background()
-		if v, _ := s.store.GetSetting(ctx, "fw_docker_db_applied"); v != "true" {
+		if v, _ := s.store.GetSetting(ctx, "fw_docker_db_v2_applied"); v != "true" {
 			if rules, err := s.store.ListFirewallRules(ctx); err == nil && len(rules) > 0 {
 				if _, err := s.jobs.Enqueue(ctx, "firewall.apply", "system", map[string]any{
 					"ruleset": s.renderNftables(ctx, rules),
 				}); err == nil {
-					_ = s.store.SetSetting(ctx, "fw_docker_db_applied", "true")
+					_ = s.store.SetSetting(ctx, "fw_docker_db_v2_applied", "true")
 				}
 			}
 		}
