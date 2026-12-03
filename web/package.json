@@ -14,7 +14,7 @@
     "ace-builds": "^1.45.2",
     "astro": "^5.0.0",
     "qrcode": "^1.5.4",
-    "svelte": "^5.0.0"
+    "svelte": "^5.59.2"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.4",
