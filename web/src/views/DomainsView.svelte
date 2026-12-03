@@ -154,6 +154,15 @@
     loadDomainLogs(d, 'access');
   }
 
+  async function copyDomainId(id: string) {
+    try {
+      await navigator.clipboard.writeText(id);
+      toast.success(fmt(i18n.t.domains.domainIdCopied, { id }));
+    } catch {
+      toast.error(i18n.t.common.errorGeneric);
+    }
+  }
+
   // Custom Nginx config modal
   let customNginxDomain = $state<Domain | null>(null);
   let customNginxPath = $state('');
@@ -692,6 +701,20 @@
           <tr>
             <td class="mono">
               <strong>{d.domain}</strong>
+              <div>
+                <span class="domain-id-row">
+                  <code class="domain-id-code">{d.id}</code>
+                  <button
+                    type="button"
+                    class="btn-copy-inline"
+                    title={`${i18n.t.domains.copyDomainId} (${d.id})`}
+                    aria-label={`${i18n.t.domains.copyDomainId} (${d.id})`}
+                    onclick={() => copyDomainId(d.id)}
+                  >
+                    <ActionIcon name="copy" />
+                  </button>
+                </span>
+              </div>
               {#if d.aliases.length > 0}
                 <div class="form-hint">{d.aliases.join(', ')}</div>
               {/if}
@@ -843,7 +866,29 @@
           placeholder="example.com"
         />
       </div>
-      {#if canSelectOwner && !editingDomain && users.length > 0}
+      {#if editingDomain}
+        <div class="form-group">
+          <label class="form-label" for="d-id">{i18n.t.domains.domainId}</label>
+          <div class="input-group">
+            <input
+              id="d-id"
+              type="text"
+              class="form-control mono"
+              value={editingDomain.id}
+              readonly
+            />
+            <button
+              type="button"
+              class="btn btn-sm"
+              title={i18n.t.domains.copyDomainId}
+              onclick={() => editingDomain && copyDomainId(editingDomain.id)}
+            >
+              <ActionIcon name="copy" />
+              {i18n.t.common.copy}
+            </button>
+          </div>
+        </div>
+      {:else if canSelectOwner && users.length > 0}
         <div class="form-group">
           <label class="form-label" for="d-owner">{i18n.t.domains.owner}</label>
           <select id="d-owner" class="form-control" bind:value={fUserId}>
