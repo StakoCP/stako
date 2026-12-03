@@ -31,6 +31,9 @@ func NewQueue(s *store.Store, a *agentclient.Client) *Queue {
 }
 
 func (q *Queue) Start(ctx context.Context) {
+	if q.store != nil {
+		_, _ = q.store.RecoverInterruptedJobs(ctx)
+	}
 	q.wg.Add(1)
 	go func() {
 		defer q.wg.Done()

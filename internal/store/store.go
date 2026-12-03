@@ -910,6 +910,27 @@ func (s *Store) UpdateJob(ctx context.Context, j *Job) error {
 	return err
 }
 
+// RecoverInterruptedJobs marks any jobs left in queued/running state from a previous
+// process (e.g. interrupted by a Stako update or restart) as failed so they do not
+// remain stuck forever.
+func (s *Store) RecoverInterruptedJobs(ctx context.Context) (int64, error) {
+	now := formatTime(time.Now().UTC())
+	msg := "Interrupted by server restart or Stako update"
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE jobs
+		 SET status = 'failed',
+		     error = COALESCE(NULLIF(error, ''), ?),
+		     log = CASE WHEN COALESCE(log, '') = '' THEN ? ELSE log || char(10) || ? END,
+		     finished_at = COALESCE(finished_at, ?)
+		 WHERE status IN ('queued', 'running')`,
+		msg, msg, msg, now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func (s *Store) Counts(ctx context.Context) (users, packages, jobsRunning int, err error) {
 	if err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&users); err != nil {
 		return
