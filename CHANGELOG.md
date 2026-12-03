@@ -1,19 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Features
-- **Blue-Green Zero-Downtime Docker Rebuild:**
-  - Running containers with loopback proxy ports now rebuild into a temporary `-green` container on a fresh loopback port, pass a 60s TCP readiness check while the live container continues serving traffic, atomically reload Nginx onto the new upstream, and then clean up/rename without downtime (`cmd/stako-agent/docker_bg.go`, `runBlueGreenRebuildJob`).
-- **Bilingual Landing Page (`website/`):**
-  - Added an `ID` / `EN` language switcher across all static landing pages (`website/i18n.js`) and added a cropped dashboard preview screenshot (`website/assets/dashboard-preview.jpg`).
-
-### Fixes
-- **Docker Rebuild Error Logs:**
-  - Captured full `docker build` output and up to 100 lines of `-green` container startup logs into `job.log` on failure, and added a **View Rebuild Log** modal directly on the Docker page (`DockerView.svelte`) separate from live container logs.
-- **Interrupted Background Jobs Recovery:**
-  - Added `RecoverInterruptedJobs` on `Queue.Start` (`internal/jobs/queue.go`, `internal/store/store.go`) so any `queued`/`running` jobs interrupted by a Stako update or server restart are automatically marked as `failed` instead of staying stuck as `running`.
-
 ## v0.3.0 (2026-12-03)
 
 ### Features
@@ -38,6 +24,10 @@
   - Stripped GoAccess `stderr` progress output and added `--no-progress` so Domain Analytics JSON renders cleanly (renamed tab to **Analytics**).
   - Fixed `update.sh` `--from-source` support to rebuild both frontend (`web/dist`) and Go binaries, and bypassed raw GitHub CDN cache in `install.sh`.
   - Fixed `TypeError: Cannot read properties of null (reading 'trim')` in `AccountView.svelte` when creating API keys.
+- **Docker Rebuild Error Logs:**
+  - Captured full `docker build` output and up to 100 lines of `-green` container startup logs into `job.log` on failure, and added a **View Rebuild Log** modal directly on the Docker page (`DockerView.svelte`) separate from live container logs.
+- **Interrupted Background Jobs Recovery:**
+  - Added `RecoverInterruptedJobs` on `Queue.Start` (`internal/jobs/queue.go`, `internal/store/store.go`) so any `queued`/`running` jobs interrupted by a Stako update or server restart are automatically marked as `failed` instead of staying stuck as `running`.
 
 ## v0.2.0 (2026-12-01)
 
