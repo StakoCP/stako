@@ -1,19 +1,23 @@
 # Changelog
 
-## v0.3.0 (2026-12-03)
+## v0.3.0 (2026-12-04)
 
 ### Features
 - **VPS Traffic & Bandwidth Analytics (`#/traffic`):**
   - Added `GET /api/v1/monitoring/traffic` and Admin Traffic Analytics view showing live Inbound RX / Outbound TX rates (`/proc/net/dev`), TCP socket states (`/proc/net/tcp`), per-domain HTTP traffic & status code breakdown, Top 10 client IPs, and optional 1-click `vnStat` 14-day / 6-month history charts.
-- **Docker Rebuild Live Indicator & Host Services Guide:**
+- **Docker Zero-Downtime Blue-Green Rebuild, Live Indicator & Host Services Guide:**
+  - Implemented **Blue-Green Zero-Downtime Rebuild** (`cmd/stako-agent/docker_bg.go`, `runBlueGreenRebuildJob`) so running containers with loopback proxy ports build into a `-green` container, pass a 60s TCP readiness check while the live container serves traffic, atomically reload Nginx, and clean up without downtime.
   - Added live rebuilding spinner badges, auto-polling job status every 2.5s, and completion/failure notifications directly on the Docker page (`DockerView.svelte`).
   - Added dedicated **Host Services Guide** tab in Docker explaining `host.docker.internal`, Compose `extra_hosts`, PostgreSQL, MariaDB, Redis, and RabbitMQ setup.
   - Auto-injected `--add-host=host.docker.internal:host-gateway` on managed containers.
-- **Domains, App Installer & Docs:**
+- **Domains, PHP Error Log, App Installer & Docs:**
+  - Separated per-domain PHP error logging to `/home/<user>/web/<domain>/logs/php-error.log` (with `/home/<user>/logs/php-error.log` fallback in PHP-FPM pools) and added a **PHP Error Log** tab (`GET /api/v1/domains/{id}/logs?type=php`) in `DomainsView.svelte`.
   - Added 4 new 1-click app installers: **Flarum**, **PrestaShop**, **OpenCart**, and **Moodle**.
   - Displayed copyable **Domain ID** with 1-click copy button in Domains table and Edit modal.
   - Added dedicated **Custom Domain & SaaS** tab in Docs (`DocsView.svelte`) and `docs/CUSTOM_DOMAIN_SAAS.md`.
   - Displayed active Stako version badge in the sidebar brand.
+- **Bilingual Landing Page (`website/`):**
+  - Added an `ID` / `EN` language switcher across all static landing pages (`website/i18n.js`) and added a cropped dashboard preview screenshot (`website/assets/dashboard-preview.jpg`).
 
 ### Fixes
 - **Docker-to-Host Database, Redis & Mail Connectivity:**
