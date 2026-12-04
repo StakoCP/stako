@@ -89,7 +89,7 @@
 
   // Domain logs modal
   let logsModalDomain = $state<Domain | null>(null);
-  let logsType = $state<'access' | 'error' | 'goaccess'>('access');
+  let logsType = $state<'access' | 'error' | 'php' | 'goaccess'>('access');
   let logsPath = $state('');
   let logsText = $state('');
   let logsLoading = $state(false);
@@ -131,7 +131,7 @@
     return parseGoAccessPayload(logsText);
   });
 
-  async function loadDomainLogs(d: Domain, type: 'access' | 'error' | 'goaccess') {
+  async function loadDomainLogs(d: Domain, type: 'access' | 'error' | 'php' | 'goaccess') {
     logsType = type;
     logsLoading = true;
     logsText = '';
@@ -1211,6 +1211,14 @@
           onclick={() => logsModalDomain && loadDomainLogs(logsModalDomain, 'error')}
         >
           {i18n.t.domains.errorLog}
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          class:active={logsType === 'php'}
+          onclick={() => logsModalDomain && loadDomainLogs(logsModalDomain, 'php')}
+        >
+          {i18n.t.domains.phpErrorLog}
         </button>
         <button
           type="button"

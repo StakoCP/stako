@@ -218,8 +218,8 @@ func TestPhase1DomainsAppsIPsAndImpersonation(t *testing.T) {
 		t.Fatalf("create proxy rule = %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// Read domain access, error, and goaccess logs
-	for _, lt := range []string{"access", "error", "goaccess"} {
+	// Read domain access, error, php, and goaccess logs
+	for _, lt := range []string{"access", "error", "php", "goaccess"} {
 		if rec := doReq(t, h, "GET", "/api/v1/domains/"+domResp.Domain.ID+"/logs?type="+lt, nil, cookies, ""); rec.Code != 200 {
 			t.Fatalf("domain logs (%s) = %d: %s", lt, rec.Code, rec.Body.String())
 		}

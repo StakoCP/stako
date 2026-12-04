@@ -494,7 +494,7 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		if logType == "" {
 			logType = "access"
 		}
-		if logType != "access" && logType != "error" && logType != "goaccess" {
+		if logType != "access" && logType != "error" && logType != "php" && logType != "goaccess" {
 			resp.Error = "invalid log_type"
 			return resp
 		}
@@ -516,8 +516,18 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		fileType := logType
 		if logType == "goaccess" {
 			fileType = "access"
+		} else if logType == "php" {
+			fileType = "php-error"
 		}
 		logPath := fmt.Sprintf("/home/%s/web/%s/logs/%s.log", username, domain, fileType)
+		if logType == "php" {
+			if _, stErr := os.Stat(logPath); os.IsNotExist(stErr) {
+				userLog := fmt.Sprintf("/home/%s/logs/php-error.log", username)
+				if _, uErr := os.Stat(userLog); uErr == nil {
+					logPath = userLog
+				}
+			}
+		}
 		if dryRun {
 			resp.OK = true
 			if logType == "goaccess" {
@@ -2536,7 +2546,11 @@ func ensurePHPFpmPool(username, phpVer string, logger *slog.Logger) {
 	}
 	poolPath := filepath.Join(poolDir, username+".conf")
 	sockPath := fmt.Sprintf("/run/php/php%s-fpm-%s.sock", phpVer, username)
-	if _, err := os.Stat(poolPath); err == nil {
+	userLogsDir := fmt.Sprintf("/home/%s/logs", username)
+	_ = os.MkdirAll(userLogsDir, 0o750)
+	_ = exec.Command("chown", username+":www-data", userLogsDir).Run()
+
+	if b, err := os.ReadFile(poolPath); err == nil && strings.Contains(string(b), "php_value[error_log]") {
 		if _, err := os.Stat(sockPath); err == nil {
 			return
 		}
@@ -2555,7 +2569,10 @@ pm.start_servers = 2
 pm.min_spare_servers = 1
 pm.max_spare_servers = 4
 chdir = /home/%s
-`, username, username, username, phpVer, username, username)
+catch_workers_output = yes
+php_flag[log_errors] = on
+php_value[error_log] = /home/%s/logs/php-error.log
+`, username, username, username, phpVer, username, username, username)
 	if err := os.WriteFile(poolPath, []byte(poolConf), 0o644); err != nil {
 		logger.Warn("failed to write php-fpm pool", "path", poolPath, "err", err)
 		return

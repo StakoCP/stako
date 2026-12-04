@@ -117,6 +117,7 @@ server {
     {{- if .PHPVersion }}
     location ~ \.php$ {
         include snippets/fastcgi-php.conf;
+        fastcgi_param PHP_VALUE "error_log=/home/{{ .Username }}/web/{{ .Domain }}/logs/php-error.log\nlog_errors=on";
         fastcgi_pass unix:/run/php/php{{ .PHPVersion }}-fpm-{{ .Username }}.sock;
     }
     {{- end }}

@@ -193,7 +193,7 @@ func buildOpenAPISpec() map[string]any {
 			"delete": op("Domains", "Delete domain", oaSpecOpts{Status: "204"}),
 		},
 		"/domains/{id}/ssl":  map[string]any{"post": op("Domains", "Issue Let's Encrypt SSL", oaSpecOpts{Status: "202", Resp: map[string]any{"job_id": "job_ssl_1"}})},
-		"/domains/{id}/logs": map[string]any{"get": op("Domains", "Read domain access/error/goaccess logs", oaSpecOpts{QueryParams: []string{"type", "lines"}, Resp: map[string]any{"path": "/home/mad/web/example.com/logs/access.log", "logs": "203.0.113.10 - GET / 200"}})},
+		"/domains/{id}/logs": map[string]any{"get": op("Domains", "Read domain access/error/php/goaccess logs", oaSpecOpts{QueryParams: []string{"type", "lines"}, Resp: map[string]any{"path": "/home/mad/web/example.com/logs/access.log", "logs": "203.0.113.10 - GET / 200"}})},
 		"/domains/{id}/custom-nginx": map[string]any{
 			"get": op("Domains", "Read custom Nginx include", oaSpecOpts{Resp: map[string]any{"content": "# custom rules"}}),
 			"put": op("Domains", "Write & validate custom Nginx include", oaSpecOpts{Req: map[string]any{"content": "client_max_body_size 64M;"}, Resp: map[string]any{"ok": true}}),

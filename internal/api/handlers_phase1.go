@@ -634,8 +634,8 @@ func (s *Server) handleDomainLogs(w http.ResponseWriter, r *http.Request) {
 	if logType == "" {
 		logType = "access"
 	}
-	if logType != "access" && logType != "error" && logType != "goaccess" {
-		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "type must be access, error, or goaccess", "")
+	if logType != "access" && logType != "error" && logType != "php" && logType != "goaccess" {
+		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "type must be access, error, php, or goaccess", "")
 		return
 	}
 	lines := 200
