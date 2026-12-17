@@ -714,12 +714,15 @@ func (s *Server) applyDomainVhostSync(ctx context.Context, d *store.Domain) erro
 		ForceHTTPS: d.ForceHTTPS, HSTS: d.HSTS,
 		ListenIPv4: v4, ListenIPv6: v6, ProxyTarget: d.ProxyTarget, ProxyRules: ruleData,
 	}
-	var nginxConf, apacheConf string
+	var nginxConf, apacheConf, olsConf string
 	if d.Stack == "nginx" || d.Stack == "nginx_apache" || d.Stack == "" {
 		nginxConf, _ = render.RenderNginxVhost(vData)
 	}
-	if d.Stack == "apache2" || d.Stack == "nginx_apache" {
+	if d.Stack == "apache" || d.Stack == "apache2" || d.Stack == "nginx_apache" {
 		apacheConf, _ = render.RenderApacheVhost(vData)
+	}
+	if d.Stack == "openlitespeed" {
+		olsConf, _ = render.RenderOLSVhost(vData)
 	}
 	resp, err := s.agent.Call(ctx, agentproto.CmdDomainApply, map[string]any{
 		"username":    owner.Username,
@@ -728,8 +731,11 @@ func (s *Server) applyDomainVhostSync(ctx context.Context, d *store.Domain) erro
 		"stack":       d.Stack,
 		"template":    d.Template,
 		"php_version": d.PHPVersion,
+		"aliases":     d.Aliases,
+		"ssl_enabled": d.SSLEnabled,
 		"nginx_conf":  nginxConf,
 		"apache_conf": apacheConf,
+		"ols_conf":    olsConf,
 	})
 	if err != nil {
 		return err

@@ -22,6 +22,7 @@ esac
 FROM_DIR=""
 WITH_DNS="no"
 WITH_RCLONE="no"
+WITH_OLS="no"
 EXTRA_PKGS=""
 LOG_FILE="/var/log/stako-install.log"
 
@@ -36,6 +37,7 @@ Usage: $0 [options]
   --update                       In-place update of Stako binaries only (preserves DB, keys, and sites)
   --with-dns                     Install PowerDNS server (default: off)
   --with-apache                  Install Apache2 backend
+  --with-ols                     Install OpenLiteSpeed standalone web server + LSPHP 8.3 (default: off)
   --with-postgres                Install PostgreSQL + phpPgAdmin
   --with-nodejs                  Install Node.js 22
   --with-docker                  Install Rootless Docker CE + Compose
@@ -62,6 +64,7 @@ while [[ $# -gt 0 ]]; do
     --update) UPDATE_ONLY=1; shift ;;
     --with-dns) WITH_DNS="yes"; shift ;;
     --with-apache) EXTRA_PKGS="$EXTRA_PKGS apache2"; shift ;;
+    --with-ols) WITH_OLS="yes"; shift ;;
     --with-postgres) EXTRA_PKGS="$EXTRA_PKGS postgresql"; shift ;;
     --with-nodejs) EXTRA_PKGS="$EXTRA_PKGS nodejs"; shift ;;
     --with-docker) EXTRA_PKGS="$EXTRA_PKGS docker"; shift ;;
@@ -281,6 +284,14 @@ install_backend_stack() {
     if [[ "$WITH_RCLONE" == "yes" ]]; then
       ensure_pkg "rclone" "1.50"
     fi
+    if [[ "$WITH_OLS" == "yes" ]]; then
+      if [[ "$DRY_RUN" -eq 0 ]]; then
+        curl -fsSL https://repo.litespeedtech.com/debian/enable_lst_debian_repo.sh | bash || true
+        apt-get update -y || true
+      fi
+      ensure_pkg "openlitespeed" "1.7"
+      ensure_pkg "lsphp83" "8.3"
+    fi
     return 0
   fi
 
@@ -316,6 +327,14 @@ install_backend_stack() {
     if [[ "$WITH_RCLONE" == "yes" ]]; then
       ensure_pkg "rclone" "1.50"
     fi
+    if [[ "$WITH_OLS" == "yes" ]]; then
+      if [[ "$DRY_RUN" -eq 0 ]]; then
+        curl -fsSL https://repo.litespeedtech.com/debian/enable_lst_debian_repo.sh | bash || true
+        apt-get update -y || true
+      fi
+      ensure_pkg "openlitespeed" "1.7"
+      ensure_pkg "lsphp83" "8.3"
+    fi
     return 0
   fi
 
@@ -334,6 +353,14 @@ install_backend_stack() {
   fi
   if [[ "$WITH_RCLONE" == "yes" ]]; then
     ensure_pkg "rclone" "1.50"
+  fi
+  if [[ "$WITH_OLS" == "yes" ]]; then
+    if [[ "$DRY_RUN" -eq 0 ]]; then
+      curl -fsSL https://repo.litespeedtech.com/debian/enable_lst_debian_repo.sh | bash || true
+      apt-get update -y || true
+    fi
+    ensure_pkg "openlitespeed" "1.7"
+    ensure_pkg "lsphp83" "8.3"
   fi
 }
 

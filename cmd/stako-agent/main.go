@@ -252,6 +252,16 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		phpVer, _ := req.Args["php_version"].(string)
 		conf, _ := req.Args["nginx_conf"].(string)
 		apacheConf, _ := req.Args["apache_conf"].(string)
+		olsConf, _ := req.Args["ols_conf"].(string)
+		sslEnabled, _ := req.Args["ssl_enabled"].(bool)
+		var aliases []string
+		if rawAliases, ok := req.Args["aliases"].([]any); ok {
+			for _, a := range rawAliases {
+				if s, ok := a.(string); ok && s != "" {
+					aliases = append(aliases, s)
+				}
+			}
+		}
 		if stack == "" {
 			stack = "nginx"
 		}
@@ -290,11 +300,34 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 				_ = os.Remove(nginxConfPath)
 				_ = runExec(resp, false, logger, "systemctl", "reload", "nginx")
 			}
+			removeOLSVhost(domain, logger)
 		} else if stack == "nginx" {
 			if _, err := os.Stat(apacheEnabledPath); err == nil {
 				_ = exec.Command("a2dissite", domain+".conf").Run()
 				_ = os.Remove(apacheAvailPath)
 				_ = runExec(resp, false, logger, "systemctl", "reload", "apache2")
+			}
+			removeOLSVhost(domain, logger)
+		} else if stack == "nginx_apache" {
+			removeOLSVhost(domain, logger)
+		} else if stack == "openlitespeed" {
+			if _, err := os.Stat(nginxConfPath); err == nil {
+				_ = os.Remove(nginxConfPath)
+				_ = runExec(resp, false, logger, "systemctl", "reload", "nginx")
+			}
+			if _, err := os.Stat(apacheEnabledPath); err == nil {
+				_ = exec.Command("a2dissite", domain+".conf").Run()
+				_ = os.Remove(apacheAvailPath)
+				_ = runExec(resp, false, logger, "systemctl", "reload", "apache2")
+			}
+			if olsConf != "" {
+				if err := applyOLSVhost(domain, phpVer, olsConf, aliases, sslEnabled, logger); err != nil {
+					resp.Error = err.Error()
+					return resp
+				}
+				resp.OK = true
+				resp.Output = "applied openlitespeed vhost for " + domain
+				return resp
 			}
 		}
 
@@ -356,6 +389,7 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 			_ = os.Remove("/etc/apache2/sites-available/" + domain + ".conf")
 			_ = runExec(resp, false, logger, "systemctl", "reload", "apache2")
 		}
+		removeOLSVhost(domain, logger)
 		resp.OK = true
 		resp.Output = "removed vhost for " + domain
 		return resp
@@ -2485,7 +2519,13 @@ if ! apt-cache show docker-ce >/dev/null 2>&1; then
   fi
 fi`).Run()
 		}
+		if pkg == "openlitespeed" && !dryRun {
+			setupOLSRepo()
+		}
 		r := runExec(resp, dryRun, logger, "apt-get", "install", "-y", pkg)
+		if r.OK && pkg == "openlitespeed" && !dryRun {
+			_ = exec.Command("sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get install -y lsphp83").Run()
+		}
 		if !r.OK && pkg == "docker-ce" && !dryRun {
 			// Fallback to Ubuntu's docker.io if docker-ce is unavailable
 			r = runExec(resp, false, logger, "apt-get", "install", "-y", "docker.io")

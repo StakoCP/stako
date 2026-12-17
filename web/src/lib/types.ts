@@ -169,7 +169,7 @@ export interface IPAddress {
   created_at: string;
 }
 
-export type DomainStack = 'nginx' | 'nginx_apache' | 'apache';
+export type DomainStack = 'nginx' | 'nginx_apache' | 'apache' | 'openlitespeed';
 export type DomainTemplate = 'php' | 'wordpress' | 'laravel' | 'static' | 'spa' | 'proxy' | 'redirect';
 export type DomainSSLMode = 'none' | 'letsencrypt' | 'custom';
 export type DomainStatus = 'active' | 'suspended';

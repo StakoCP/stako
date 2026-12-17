@@ -21,6 +21,7 @@ type serviceConfigSpec struct {
 var managedServiceConfigs = []serviceConfigSpec{
 	{Service: "nginx", Label: "Nginx", Path: "/etc/nginx/nginx.conf", TestCmd: "nginx -t", ReloadSvc: "nginx", Sample: "user www-data;\nworker_processes auto;\npid /run/nginx.pid;\n"},
 	{Service: "apache2", Label: "Apache2", Path: "/etc/apache2/apache2.conf", TestCmd: "apache2ctl configtest", ReloadSvc: "apache2", Sample: "ServerRoot \"/etc/apache2\"\nTimeout 300\nKeepAlive On\n"},
+	{Service: "openlitespeed", Label: "OpenLiteSpeed", Path: "/usr/local/lsws/conf/httpd_config.conf", TestCmd: "/usr/local/lsws/bin/lshttpd -t", ReloadSvc: "lsws", Sample: "serverName                Stako-OLS\n"},
 	{Service: "mysql", Label: "MariaDB / MySQL", Path: "/etc/mysql/mariadb.conf.d/50-server.cnf", TestCmd: "mariadbd --validate-config", ReloadSvc: "mariadb", Sample: "[mysqld]\nbind-address = 127.0.0.1\nmax_connections = 150\n"},
 	{Service: "postgresql", Label: "PostgreSQL", Path: "/etc/postgresql/16/main/postgresql.conf", TestCmd: "", ReloadSvc: "postgresql", Sample: "listen_addresses = 'localhost'\nmax_connections = 100\nshared_buffers = 256MB\n"},
 	{Service: "php", Label: "PHP-FPM 8.4", Path: "/etc/php/8.4/fpm/php.ini", TestCmd: "php-fpm8.4 -t", ReloadSvc: "php8.4-fpm", Sample: "[PHP]\nmemory_limit = 256M\nupload_max_filesize = 64M\npost_max_size = 64M\n"},

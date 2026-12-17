@@ -2274,3 +2274,30 @@ func TestAPIServiceSecurityHardening(t *testing.T) {
 		t.Fatalf("expected 403 for non-admin API key during lockdown, got %d: %s", ldRec.Code, ldRec.Body.String())
 	}
 }
+
+func TestOpenLiteSpeedStandaloneDomain(t *testing.T) {
+	_, _, h := setupTestServer(t)
+
+	rec := doReq(t, h, "POST", "/api/v1/auth/login", map[string]string{
+		"username": "admin", "password": "Admin-Strong-Password-123",
+	}, nil, "")
+	if rec.Code != 200 {
+		t.Fatalf("login = %d", rec.Code)
+	}
+	var loginResp struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &loginResp)
+	cookies := rec.Result().Cookies()
+	csrf := loginResp.CSRFToken
+
+	rec = doReq(t, h, "POST", "/api/v1/domains", map[string]any{
+		"domain":      "ols-site.example.com",
+		"stack":       "openlitespeed",
+		"template":    "wordpress",
+		"php_version": "8.3",
+	}, cookies, csrf)
+	if rec.Code != 201 || !bytes.Contains(rec.Body.Bytes(), []byte(`"stack":"openlitespeed"`)) {
+		t.Fatalf("create openlitespeed domain = %d: %s", rec.Code, rec.Body.String())
+	}
+}

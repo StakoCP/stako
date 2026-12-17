@@ -30,6 +30,7 @@ type systemServiceStatus struct {
 var managedServices = []managedServiceSpec{
 	{ID: "nginx", Label: "Nginx Web Server", Category: "web", Unit: "nginx", AptPkg: "nginx", ConfigService: "nginx"},
 	{ID: "apache2", Label: "Apache2 HTTP Server", Category: "web", Unit: "apache2", AptPkg: "apache2", ConfigService: "apache2"},
+	{ID: "lsws", Label: "OpenLiteSpeed Web Server", Category: "web", Unit: "lsws", AptPkg: "openlitespeed", ConfigService: "openlitespeed"},
 	{ID: "php8.4-fpm", Label: "PHP-FPM 8.4", Category: "web", Unit: "php8.4-fpm", AptPkg: "php8.4-fpm", ConfigService: "php"},
 	{ID: "php8.3-fpm", Label: "PHP-FPM 8.3", Category: "web", Unit: "php8.3-fpm", AptPkg: "php8.3-fpm"},
 	{ID: "php8.5-fpm", Label: "PHP-FPM 8.5", Category: "web", Unit: "php8.5-fpm", AptPkg: "php8.5-fpm"},
@@ -88,7 +89,7 @@ func (s *Server) getCapabilities(ctx context.Context) map[string]bool {
 		}
 		return false
 	}
-	caps["web"] = has("nginx", "apache2")
+	caps["web"] = has("nginx", "apache2", "lsws")
 	caps["dns"] = has("powerdns", "bind9")
 	caps["docker"] = has("docker")
 	caps["databases"] = has("mariadb", "postgresql")

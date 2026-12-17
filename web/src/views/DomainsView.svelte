@@ -930,6 +930,7 @@
           <option value="nginx">nginx</option>
           <option value="nginx_apache">nginx_apache</option>
           <option value="apache">apache</option>
+          <option value="openlitespeed">openlitespeed (Standalone)</option>
         </select>
       </div>
       <div class="form-group">

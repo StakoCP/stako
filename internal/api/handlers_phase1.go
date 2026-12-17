@@ -289,12 +289,15 @@ func (s *Server) enqueueDomainApply(r *http.Request, actorID string, d *store.Do
 		ForceHTTPS: d.ForceHTTPS, HSTS: d.HSTS,
 		ListenIPv4: v4, ListenIPv6: v6, ProxyTarget: d.ProxyTarget, ProxyRules: ruleData,
 	}
-	var nginxConf, apacheConf string
+	var nginxConf, apacheConf, olsConf string
 	if d.Stack == "nginx" || d.Stack == "nginx_apache" || d.Stack == "" {
 		nginxConf, _ = render.RenderNginxVhost(vData)
 	}
 	if d.Stack == "apache" || d.Stack == "nginx_apache" {
 		apacheConf, _ = render.RenderApacheVhost(vData)
+	}
+	if d.Stack == "openlitespeed" {
+		olsConf, _ = render.RenderOLSVhost(vData)
 	}
 	if j, err := s.jobs.Enqueue(r.Context(), "domain.apply", actorID, map[string]any{
 		"domain":      d.Domain,
@@ -303,8 +306,11 @@ func (s *Server) enqueueDomainApply(r *http.Request, actorID string, d *store.Do
 		"stack":       d.Stack,
 		"template":    d.Template,
 		"php_version": d.PHPVersion,
+		"aliases":     d.Aliases,
+		"ssl_enabled": d.SSLEnabled,
 		"nginx_conf":  nginxConf,
 		"apache_conf": apacheConf,
+		"ols_conf":    olsConf,
 	}); err == nil {
 		return &j.ID
 	}
@@ -395,7 +401,7 @@ func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 	if req.Stack == "" {
 		req.Stack = "nginx"
 	}
-	if !slices.Contains([]string{"nginx", "nginx_apache", "apache"}, req.Stack) {
+	if !slices.Contains([]string{"nginx", "nginx_apache", "apache", "openlitespeed"}, req.Stack) {
 		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Invalid stack", "")
 		return
 	}
@@ -533,6 +539,10 @@ func (s *Server) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 		d.Aliases = req.Aliases
 	}
 	if req.Stack != nil {
+		if !slices.Contains([]string{"nginx", "nginx_apache", "apache", "openlitespeed"}, *req.Stack) {
+			WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Invalid stack", "")
+			return
+		}
 		d.Stack = *req.Stack
 	}
 	if req.Template != nil {
