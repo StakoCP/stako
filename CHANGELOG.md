@@ -8,6 +8,17 @@
   - Displays a global warning banner in `Layout.svelte` whenever Stako is updating or restarting, polls `/api/v1/health` automatically every 3 seconds, and reloads the page cleanly once the server is back online.
 - **Installer Panel Access & Credentials Summary Box:**
   - Updated `installer/install.sh` to capture `bootstrap-admin` output cleanly, detect the VPS public IPv4 (`detect_vps_ip`), and print a clear English summary box at the very end of installation with `https://<VPS_IP>:8083`, `Username`, and `Password`.
+- **Telegram Bot API Backup Delivery (`cmd/stako-agent/telegram_backup.go`, `BackupsView.svelte`):**
+  - Added Telegram Bot API backup delivery (`bot_token`, `chat_id`, optional `thread_id`, optional AES-256-CBC encryption) with automatic 45 MB multi-part splitting, 1-click "Send to Telegram" per completed backup, connection test (`POST /api/v1/backups/telegram/test`), and auto-send on backup creation.
+- **Google Drive API Backup (Default) & Optional Admin Restic + Rclone (`cmd/stako-agent/gdrive_backup.go`, `cmd/stako-agent/rclone_backup.go`, `installer/install.sh`):**
+  - Added per-user/reseller/admin Google Drive OAuth2 API backup delivery (`GET/PUT /api/v1/backups/gdrive/config`, `POST /api/v1/backups/gdrive/test`, `POST /api/v1/backups/{id}/gdrive`) with Resumable Upload, optional AES-256-CBC encryption, and auto-upload on backup creation.
+  - Added optional Admin-only `rclone` target (`Restic + Rclone`) configurable from the dashboard, with automatic `rclone` detection/installation (`GET /api/v1/backups/rclone/status`, `POST /api/v1/backups/rclone/install`) and `--with-rclone` / interactive prompt in `installer/install.sh`.
+
+### Security
+- **Brute-Force Login Protection, Anti-Lockout DoS & Fail2Ban Auto-Ban (`internal/api/ratelimit.go`, `internal/api/handlers_auth.go`, `installer/install.sh`):**
+  - Added progressive exponential lockout backoff (`5m → 15m → 1h → 24h`) with `Retry-After` headers on `429 Too Many Requests`.
+  - Separated strict per-IP/IP+username rate limiting (`5` failures / `5m`) from higher-threshold distributed username throttling (`20` failures / `5m`) so an attacker from one IP cannot lock out a legitimate admin logging in from another IP.
+  - Added `CmdFirewallBan` (`firewall.ban`) auto-triggered on repeated IP lockouts (`lockouts >= 2`) and configured Fail2Ban filter/jail `stako-auth` in `installer/install.sh`.
 
 ## v0.3.1 (2026-12-17)
 
