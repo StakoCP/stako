@@ -2432,7 +2432,26 @@ logfile /var/log/redis/redis-server-%s.log
 			return r
 		}
 		_ = runExec(resp, dryRun, logger, "apt-get", "update", "-y")
+		if pkg == "docker-ce" && !dryRun {
+			_ = exec.Command("sh", "-c", `set -e
+if ! apt-cache show docker-ce >/dev/null 2>&1; then
+  apt-get install -y curl ca-certificates gnupg >/dev/null 2>&1 || true
+  install -m 0755 -d /etc/apt/keyrings
+  . /etc/os-release
+  ARCH="$(dpkg --print-architecture)"
+  CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME:-noble}}"
+  if curl -fsSL --retry 3 https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg; then
+    chmod a+r /etc/apt/keyrings/docker.gpg || true
+    echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $CODENAME stable" > /etc/apt/sources.list.d/docker.list
+    apt-get update -y >/dev/null 2>&1 || true
+  fi
+fi`).Run()
+		}
 		r := runExec(resp, dryRun, logger, "apt-get", "install", "-y", pkg)
+		if !r.OK && pkg == "docker-ce" && !dryRun {
+			// Fallback to Ubuntu's docker.io if docker-ce is unavailable
+			r = runExec(resp, false, logger, "apt-get", "install", "-y", "docker.io")
+		}
 		if r.OK && unit != "" {
 			_ = runExec(resp, dryRun, logger, "systemctl", "enable", "--now", unit)
 		}

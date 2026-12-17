@@ -150,6 +150,46 @@ ensure_pkg() {
   fi
 }
 
+setup_docker_repo() {
+  local codename
+  . /etc/os-release
+  codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-noble}}"
+  install -m 0755 -d /etc/apt/keyrings
+  rm -f /etc/apt/sources.list.d/docker.sources
+  if curl -fsSL --retry 3 https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg; then
+    chmod a+r /etc/apt/keyrings/docker.gpg || true
+    echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $codename stable" > /etc/apt/sources.list.d/docker.list
+  else
+    log "Warning: failed to download Docker GPG key; will retry or fall back to Ubuntu docker.io if needed."
+    rm -f /etc/apt/keyrings/docker.gpg /etc/apt/sources.list.d/docker.list
+  fi
+}
+
+install_docker_stack() {
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    ensure_pkg "docker-ce" "5:24.0" "docker.io containerd runc"
+    ensure_pkg "docker-compose-plugin" "2.0"
+    return 0
+  fi
+  if ! apt-cache show docker-ce >/dev/null 2>&1; then
+    log "docker-ce not yet in apt cache; refreshing Docker official repository..."
+    setup_docker_repo
+    apt-get update -y || true
+  fi
+  if apt-cache show docker-ce >/dev/null 2>&1; then
+    ensure_pkg "docker-ce" "5:24.0" "docker.io containerd runc"
+    ensure_pkg "docker-compose-plugin" "2.0" || true
+  else
+    log "docker-ce unavailable from upstream repo; falling back to Ubuntu docker.io..."
+    ensure_pkg "docker.io" "20.10"
+    if apt-cache show docker-compose-v2 >/dev/null 2>&1; then
+      ensure_pkg "docker-compose-v2" "2.0" || true
+    elif apt-cache show docker-compose >/dev/null 2>&1; then
+      ensure_pkg "docker-compose" "1.29" || true
+    fi
+  fi
+}
+
 setup_repos() {
   log "Ensuring official upstream repositories (PHP Ondrej, NodeSource, Docker)..."
   run_cmd apt-get install -y curl ca-certificates gnupg lsb-release software-properties-common
@@ -159,17 +199,15 @@ setup_repos() {
     if ! grep -rq "ondrej/php" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null; then
       add-apt-repository -y ppa:ondrej/php || true
     fi
-    # NodeSource 22.x for Standard/Full
-    if [[ "$PRESET" != "basic" ]] && [[ ! -f /etc/apt/sources.list.d/nodesource.list ]]; then
+    # NodeSource 22.x for Standard/Full or --with-nodejs
+    if [[ "$PRESET" != "basic" || " $EXTRA_PKGS " == *" nodejs "* ]] && [[ ! -f /etc/apt/sources.list.d/nodesource.list ]]; then
       curl -fsSL https://deb.nodesource.com/setup_22.x | bash - || true
     fi
-    # Docker official repo for Standard/Full
-    if [[ "$PRESET" != "basic" ]] && [[ ! -f /etc/apt/sources.list.d/docker.list ]]; then
-      install -m 0755 -d /etc/apt/keyrings
-      curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg || true
-      chmod a+r /etc/apt/keyrings/docker.gpg || true
-      . /etc/os-release
-      echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list || true
+    # Docker official repo for Standard/Full or --with-docker
+    if [[ "$PRESET" != "basic" || " $EXTRA_PKGS " == *" docker "* ]]; then
+      if [[ ! -f /etc/apt/sources.list.d/docker.list ]] || [[ ! -s /etc/apt/keyrings/docker.gpg ]]; then
+        setup_docker_repo
+      fi
     fi
     apt-get update -y
   else
@@ -208,7 +246,7 @@ install_backend_stack() {
         apache2) ensure_pkg "apache2" "2.4" ;;
         postgresql) ensure_pkg "postgresql" "14" ;;
         nodejs) ensure_pkg "nodejs" "20.0" ;;
-        docker) ensure_pkg "docker-ce" "5:24.0" "docker.io containerd runc"; ensure_pkg "docker-compose-plugin" "2.0" ;;
+        docker) install_docker_stack ;;
         redis-server) ensure_pkg "redis-server" "5:6.0" ;;
         mail)
           ensure_pkg "postfix" "3.6"; ensure_pkg "dovecot-core" "1:2.3"; ensure_pkg "dovecot-imapd" "1:2.3"; ensure_pkg "rspamd" "3.0"
@@ -240,8 +278,7 @@ install_backend_stack() {
   ensure_pkg "python3" "3.10"
   ensure_pkg "python3-venv" "3.10"
   ensure_pkg "python3-pip" "22.0"
-  ensure_pkg "docker-ce" "5:24.0" "docker.io containerd runc"
-  ensure_pkg "docker-compose-plugin" "2.0"
+  install_docker_stack
   ensure_pkg "uidmap" "1:4.8"
   ensure_pkg "dbus-user-session" "1.12"
   ensure_pkg "redis-server" "5:6.0"
