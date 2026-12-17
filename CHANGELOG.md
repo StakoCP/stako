@@ -13,6 +13,9 @@
 - **Google Drive API Backup (Default) & Optional Admin Restic + Rclone (`cmd/stako-agent/gdrive_backup.go`, `cmd/stako-agent/rclone_backup.go`, `installer/install.sh`):**
   - Added per-user/reseller/admin Google Drive OAuth2 API backup delivery (`GET/PUT /api/v1/backups/gdrive/config`, `POST /api/v1/backups/gdrive/test`, `POST /api/v1/backups/{id}/gdrive`) with Resumable Upload, optional AES-256-CBC encryption, and auto-upload on backup creation.
   - Added optional Admin-only `rclone` target (`Restic + Rclone`) configurable from the dashboard, with automatic `rclone` detection/installation (`GET /api/v1/backups/rclone/status`, `POST /api/v1/backups/rclone/install`) and `--with-rclone` / interactive prompt in `installer/install.sh`.
+- **Standalone OpenLiteSpeed + LSPHP Web Stack (`internal/render/ols.go`, `cmd/stako-agent/ols.go`, `DomainsView.svelte`, `installer/install.sh`):**
+  - Added `openlitespeed` standalone domain stack with per-domain `vhconf.conf`, per-user LSPHP (`lsphp83` / `lsphp*`) or reverse proxy handlers, `.htaccess` autoloading, SSL (`vhssl` + `:443` listener), and automatic `openlitespeed` + `lsphp` installation & `httpd_config.conf` management.
+  - Registered `lsws` in System Services (`handlers_sysservices.go`) and `/usr/local/lsws/conf/httpd_config.conf` in Config Editor (`handlers_sysconfig.go`), plus `--with-ols` flag in `installer/install.sh`.
 
 ### Security
 - **Brute-Force Login Protection, Anti-Lockout DoS & Fail2Ban Auto-Ban (`internal/api/ratelimit.go`, `internal/api/handlers_auth.go`, `installer/install.sh`):**
