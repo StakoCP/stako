@@ -21,6 +21,7 @@ case "$ARCH" in
 esac
 FROM_DIR=""
 WITH_DNS="no"
+WITH_RCLONE="no"
 EXTRA_PKGS=""
 LOG_FILE="/var/log/stako-install.log"
 
@@ -42,6 +43,7 @@ Usage: $0 [options]
   --with-mail                    Install Postfix + Dovecot + Rspamd
   --with-ftp                     Install ProFTPD
   --with-backup                  Install Restic backup tool
+  --with-rclone                  Install optional Rclone for Admin Restic+Rclone backups (default: off)
   --with-multiphp                Install PHP 8.3 & 8.5 FPM
   --with-rabbitmq                Install RabbitMQ Server
   --with-clamav                  Install ClamAV antivirus
@@ -67,6 +69,7 @@ while [[ $# -gt 0 ]]; do
     --with-mail) EXTRA_PKGS="$EXTRA_PKGS mail"; shift ;;
     --with-ftp) EXTRA_PKGS="$EXTRA_PKGS proftpd-basic"; shift ;;
     --with-backup) EXTRA_PKGS="$EXTRA_PKGS restic"; shift ;;
+    --with-rclone) WITH_RCLONE="yes"; shift ;;
     --with-multiphp) EXTRA_PKGS="$EXTRA_PKGS multiphp"; shift ;;
     --with-rabbitmq) EXTRA_PKGS="$EXTRA_PKGS rabbitmq-server"; shift ;;
     --with-clamav) EXTRA_PKGS="$EXTRA_PKGS clamav"; shift ;;
@@ -81,6 +84,13 @@ case "$PRESET" in
   basic|standard|full) ;;
   *) echo "Invalid preset: $PRESET (must be basic, standard, or full)" >&2; exit 2 ;;
 esac
+
+if [[ "$UPDATE_ONLY" -eq 0 && "$DRY_RUN" -eq 0 && "$WITH_RCLONE" == "no" && -t 0 ]]; then
+  read -r -t 15 -p "Install optional Rclone for Admin Restic+Rclone remote backups? [y/N]: " _ans || true
+  if [[ "${_ans:-}" =~ ^[Yy]$ ]]; then
+    WITH_RCLONE="yes"
+  fi
+fi
 
 log() { echo "[$(date -u +%H:%M:%S)] $*"; }
 
@@ -258,6 +268,7 @@ install_backend_stack() {
           ;;
         proftpd-basic) ensure_pkg "proftpd-basic" "1.3" "vsftpd" ;;
         restic) ensure_pkg "restic" "0.14" ;;
+        rclone) ensure_pkg "rclone" "1.50" ;;
         multiphp) ensure_pkg "php8.3-fpm" "8.3"; ensure_pkg "php8.5-fpm" "8.5" ;;
         rabbitmq-server) ensure_pkg "rabbitmq-server" "3.9" ;;
         clamav) ensure_pkg "clamav" "0.103" ;;
@@ -266,6 +277,9 @@ install_backend_stack() {
     if [[ "$WITH_DNS" == "yes" ]]; then
       ensure_pkg "pdns-server" "4.5" "bind9"
       ensure_pkg "pdns-backend-sqlite3" "4.5"
+    fi
+    if [[ "$WITH_RCLONE" == "yes" ]]; then
+      ensure_pkg "rclone" "1.50"
     fi
     return 0
   fi
@@ -299,6 +313,9 @@ install_backend_stack() {
       ensure_pkg "pdns-server" "4.5" "bind9"
       ensure_pkg "pdns-backend-sqlite3" "4.5"
     fi
+    if [[ "$WITH_RCLONE" == "yes" ]]; then
+      ensure_pkg "rclone" "1.50"
+    fi
     return 0
   fi
 
@@ -314,6 +331,9 @@ install_backend_stack() {
   if [[ "$WITH_DNS" == "yes" ]]; then
     ensure_pkg "pdns-server" "4.5" "bind9"
     ensure_pkg "pdns-backend-sqlite3" "4.5"
+  fi
+  if [[ "$WITH_RCLONE" == "yes" ]]; then
+    ensure_pkg "rclone" "1.50"
   fi
 }
 

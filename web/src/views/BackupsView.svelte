@@ -13,7 +13,9 @@
     BackupKind,
     BackupStatus,
     BackupTarget,
+    GDriveBackupConfig,
     PaginatedResponse,
+    RcloneStatus,
     User,
   } from '../lib/types';
 
@@ -70,6 +72,29 @@
   let cfgHasTelegramEncryptPass = $state(false);
   let telegramTesting = $state(false);
   let sendingTelegramId = $state<string | null>(null);
+
+  // Rclone (Admin optional)
+  let cfgRcloneRemote = $state('gdrive');
+  let cfgRclonePath = $state('stako-backups');
+  let cfgRcloneConfig = $state('');
+  let cfgHasRcloneConfig = $state(false);
+  let rcloneStatus = $state<RcloneStatus | null>(null);
+  let rcloneInstalling = $state(false);
+
+  // Per-user Google Drive API Backup (Default)
+  let gdLoading = $state(false);
+  let gdSaving = $state(false);
+  let gdTesting = $state(false);
+  let sendingGDriveId = $state<string | null>(null);
+  let gdEnabled = $state(false);
+  let gdClientID = $state('');
+  let gdClientSecret = $state('');
+  let gdHasClientSecret = $state(false);
+  let gdRefreshToken = $state('');
+  let gdHasRefreshToken = $state(false);
+  let gdFolderID = $state('');
+  let gdEncryptPass = $state('');
+  let gdHasEncryptPass = $state(false);
 
   let isObjectStorage = $derived(cfgTarget === 's3' || cfgTarget === 'r2' || cfgTarget === 'b2');
 
@@ -161,6 +186,10 @@
       cfgTelegramThreadID = cfg.telegram_thread_id || '';
       cfgTelegramEncryptPass = '';
       cfgHasTelegramEncryptPass = Boolean(cfg.has_telegram_encrypt_pass);
+      cfgRcloneRemote = cfg.rclone_remote || 'gdrive';
+      cfgRclonePath = cfg.rclone_path || 'stako-backups';
+      cfgRcloneConfig = '';
+      cfgHasRcloneConfig = Boolean(cfg.has_rclone_config);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail || err.title : i18n.t.common.errorGeneric);
     } finally {
@@ -192,6 +221,9 @@
         telegram_chat_id: cfgTelegramChatID,
         telegram_thread_id: cfgTelegramThreadID,
         telegram_encrypt_pass: cfgTelegramEncryptPass,
+        rclone_remote: cfgRcloneRemote,
+        rclone_path: cfgRclonePath,
+        rclone_config: cfgRcloneConfig,
       });
       if (cfgSecretKey.trim() !== '') {
         cfgHasSecret = true;
@@ -205,7 +237,14 @@
         cfgHasTelegramEncryptPass = true;
         cfgTelegramEncryptPass = '';
       }
+      if (cfgRcloneConfig.trim() !== '') {
+        cfgHasRcloneConfig = true;
+        cfgRcloneConfig = '';
+      }
       toast.success(i18n.t.backups.config_saved);
+      if (cfgTarget === 'rclone') {
+        void loadRcloneStatus();
+      }
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail || err.title : i18n.t.common.errorGeneric);
     } finally {
@@ -253,10 +292,115 @@
     }
   }
 
+  async function loadGDriveConfig() {
+    gdLoading = true;
+    try {
+      const cfg = await api.get<GDriveBackupConfig>('/backups/gdrive/config');
+      gdEnabled = Boolean(cfg.enabled);
+      gdClientID = cfg.client_id || '';
+      gdFolderID = cfg.folder_id || '';
+      gdHasClientSecret = Boolean(cfg.has_client_secret);
+      gdHasRefreshToken = Boolean(cfg.has_refresh_token);
+      gdHasEncryptPass = Boolean(cfg.has_encrypt_password);
+      gdClientSecret = '';
+      gdRefreshToken = '';
+      gdEncryptPass = '';
+    } catch {
+      // ignore
+    } finally {
+      gdLoading = false;
+    }
+  }
+
+  async function saveGDriveConfig(e: SubmitEvent) {
+    e.preventDefault();
+    gdSaving = true;
+    try {
+      await api.put('/backups/gdrive/config', {
+        enabled: gdEnabled,
+        client_id: gdClientID,
+        client_secret: gdClientSecret,
+        refresh_token: gdRefreshToken,
+        folder_id: gdFolderID,
+        encrypt_password: gdEncryptPass,
+      });
+      if (gdClientSecret.trim() !== '') {
+        gdHasClientSecret = true;
+        gdClientSecret = '';
+      }
+      if (gdRefreshToken.trim() !== '') {
+        gdHasRefreshToken = true;
+        gdRefreshToken = '';
+      }
+      if (gdEncryptPass.trim() !== '') {
+        gdHasEncryptPass = true;
+        gdEncryptPass = '';
+      }
+      toast.success(i18n.t.backups.gdrive_saved);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail || err.title : i18n.t.common.errorGeneric);
+    } finally {
+      gdSaving = false;
+    }
+  }
+
+  async function testGDriveBackup() {
+    gdTesting = true;
+    try {
+      const res = await api.post<{ ok: boolean; message?: string }>('/backups/gdrive/test', {
+        client_id: gdClientID,
+        client_secret: gdClientSecret,
+        refresh_token: gdRefreshToken,
+        folder_id: gdFolderID,
+      });
+      toast.success(res.message || i18n.t.backups.gdrive_test_ok);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail || err.title : i18n.t.common.errorGeneric);
+    } finally {
+      gdTesting = false;
+    }
+  }
+
+  async function sendBackupToGDrive(b: Backup) {
+    sendingGDriveId = b.id;
+    try {
+      const res = await api.post<{ job_id: string | null }>(`/backups/${b.id}/gdrive`);
+      notifyJob(i18n.t.backups.gdrive_send_started, res.job_id);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail || err.title : i18n.t.common.errorGeneric);
+    } finally {
+      sendingGDriveId = null;
+    }
+  }
+
+  async function loadRcloneStatus() {
+    if (!isAdmin) return;
+    try {
+      rcloneStatus = await api.get<RcloneStatus>('/backups/rclone/status');
+    } catch {
+      // ignore
+    }
+  }
+
+  async function installRclone() {
+    rcloneInstalling = true;
+    try {
+      const res = await api.post<{ job_id: string | null }>('/backups/rclone/install');
+      notifyJob(i18n.t.backups.rclone_install_started, res.job_id);
+      setTimeout(() => void loadRcloneStatus(), 4000);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail || err.title : i18n.t.common.errorGeneric);
+    } finally {
+      rcloneInstalling = false;
+    }
+  }
+
   onMount(() => {
     loadBackups();
     loadUsers();
     loadBackupConfig();
+    loadGDriveConfig();
+    loadRcloneStatus();
   });
 
   function openCreate() {
@@ -383,6 +527,18 @@
             {#if canWrite}
               <td>
                 <div class="table-actions">
+                  {#if canWrite}
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-icon"
+                      title={i18n.t.backups.gdrive_send}
+                      aria-label={i18n.t.backups.gdrive_send}
+                      onclick={() => sendBackupToGDrive(b)}
+                      disabled={b.status !== 'completed' || sendingGDriveId === b.id}
+                    >
+                      <ActionIcon name="backup" />
+                    </button>
+                  {/if}
                   {#if isAdmin}
                     <button
                       type="button"
@@ -424,6 +580,100 @@
   </table>
 </div>
 
+{#if canWrite}
+  <hr class="section-divider" />
+  <div class="card">
+    <div class="card-header-row">
+      <h2 class="card-title">{i18n.t.backups.gdrive_section}</h2>
+    </div>
+    <p class="form-hint">{i18n.t.backups.gdrive_hint}</p>
+
+    {#if gdLoading}
+      <p>{i18n.t.common.loading}</p>
+    {:else}
+      <form onsubmit={saveGDriveConfig}>
+        <div class="form-group">
+          <label class="checkbox-label">
+            <input type="checkbox" bind:checked={gdEnabled} />
+            <span>{i18n.t.backups.gdrive_enabled}</span>
+          </label>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="bk-gd-client-id">{i18n.t.backups.gdrive_client_id}</label>
+            <input
+              id="bk-gd-client-id"
+              type="text"
+              class="form-control mono"
+              bind:value={gdClientID}
+              placeholder="1234567890-abc.apps.googleusercontent.com"
+            />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="bk-gd-client-secret">{i18n.t.backups.gdrive_client_secret}</label>
+            <input
+              id="bk-gd-client-secret"
+              type="password"
+              class="form-control"
+              bind:value={gdClientSecret}
+              placeholder={gdHasClientSecret ? '•••••••• (set)' : 'GOCSPX-...'}
+            />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="bk-gd-refresh-token">{i18n.t.backups.gdrive_refresh_token}</label>
+            <input
+              id="bk-gd-refresh-token"
+              type="password"
+              class="form-control"
+              bind:value={gdRefreshToken}
+              placeholder={gdHasRefreshToken ? '•••••••• (set)' : '1//0g...'}
+            />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="bk-gd-folder-id">{i18n.t.backups.gdrive_folder_id}</label>
+            <input
+              id="bk-gd-folder-id"
+              type="text"
+              class="form-control mono"
+              bind:value={gdFolderID}
+              placeholder="1AbCdEfGhIjKlMnOpQrStUvWxYz"
+            />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="bk-gd-pass">{i18n.t.backups.gdrive_encrypt_pass}</label>
+          <input
+            id="bk-gd-pass"
+            type="password"
+            class="form-control"
+            bind:value={gdEncryptPass}
+            placeholder={gdHasEncryptPass ? '•••••••• (set)' : 'Optional AES-256 passphrase'}
+          />
+        </div>
+
+        <div class="btn-group">
+          <button type="submit" class="btn btn-primary" disabled={gdSaving}>
+            {gdSaving ? i18n.t.common.saving : i18n.t.backups.save_config}
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            onclick={testGDriveBackup}
+            disabled={gdTesting || !gdClientID || (!gdClientSecret && !gdHasClientSecret) || (!gdRefreshToken && !gdHasRefreshToken)}
+          >
+            {gdTesting ? i18n.t.common.loading : i18n.t.backups.gdrive_test}
+          </button>
+        </div>
+      </form>
+    {/if}
+  </div>
+{/if}
+
 {#if isAdmin}
   <hr class="section-divider" />
   <div class="card">
@@ -452,6 +702,7 @@
               <option value="r2">{i18n.t.backups.target_r2}</option>
               <option value="b2">{i18n.t.backups.target_b2}</option>
               <option value="sftp">{i18n.t.backups.targetSftp}</option>
+              <option value="rclone">{i18n.t.backups.targetRclone}</option>
             </select>
           </div>
           <div class="form-group">
@@ -564,6 +815,66 @@
                 placeholder="/backups/stako"
               />
             </div>
+          </div>
+        {/if}
+
+        {#if cfgTarget === 'rclone'}
+          <div class="alert alert-info">
+            <div class="card-header-row">
+              <div>
+                <strong>{i18n.t.backups.rclone_status}:</strong>
+                {#if rcloneStatus?.installed}
+                  <span class="badge badge-success">{i18n.t.backups.rclone_installed} ({rcloneStatus.version})</span>
+                {:else}
+                  <span class="badge badge-warning">{i18n.t.backups.rclone_not_installed}</span>
+                {/if}
+              </div>
+              {#if !rcloneStatus?.installed}
+                <button
+                  type="button"
+                  class="btn btn-sm btn-secondary"
+                  onclick={installRclone}
+                  disabled={rcloneInstalling}
+                >
+                  {rcloneInstalling ? i18n.t.common.loading : i18n.t.backups.rclone_install_now}
+                </button>
+              {/if}
+            </div>
+            <p class="form-hint">{i18n.t.backups.rclone_auto_hint}</p>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="bk-cfg-rclone-remote">{i18n.t.backups.rclone_remote}</label>
+              <input
+                id="bk-cfg-rclone-remote"
+                type="text"
+                class="form-control mono"
+                bind:value={cfgRcloneRemote}
+                placeholder="gdrive"
+              />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="bk-cfg-rclone-path">{i18n.t.backups.rclone_path}</label>
+              <input
+                id="bk-cfg-rclone-path"
+                type="text"
+                class="form-control mono"
+                bind:value={cfgRclonePath}
+                placeholder="stako-backups"
+              />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="bk-cfg-rclone-conf">{i18n.t.backups.rclone_config}</label>
+            <textarea
+              id="bk-cfg-rclone-conf"
+              rows="5"
+              class="form-control mono"
+              bind:value={cfgRcloneConfig}
+              placeholder={cfgHasRcloneConfig ? '•••••••• (saved in /etc/stako/rclone.conf)' : '[gdrive]\ntype = drive\nscope = drive\ntoken = {"access_token":"..."}'}
+            ></textarea>
           </div>
         {/if}
 
@@ -700,6 +1011,9 @@
           <option value="r2">{i18n.t.backups.target_r2}</option>
           <option value="b2">{i18n.t.backups.target_b2}</option>
           <option value="sftp">{i18n.t.backups.targetSftp}</option>
+          {#if isAdmin}
+            <option value="rclone">{i18n.t.backups.targetRclone}</option>
+          {/if}
         </select>
       </div>
     </div>

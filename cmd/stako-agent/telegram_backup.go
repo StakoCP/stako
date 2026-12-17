@@ -2,10 +2,6 @@
 package main
 
 import (
-	"bytes"
-	"compress/gzip"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -164,100 +159,38 @@ func runBackupTelegram(resp agentproto.Response, dryRun bool, logger *slog.Logge
 		return resp
 	}
 
-	resticArgs, resticEnv, err := ensureResticRepo(logger, args)
+	exported, err := exportBackupArchive(logger, args, "stako-tg-bk-*", id, kind, encPass)
 	if err != nil {
 		resp.Error = err.Error()
 		return resp
 	}
+	defer os.RemoveAll(exported.TmpDir)
 
-	tmpDir, err := os.MkdirTemp("", "stako-tg-bk-*")
-	if err != nil {
-		resp.Error = err.Error()
-		return resp
-	}
-	defer os.RemoveAll(tmpDir)
-
-	if kind == "" {
-		kind = "backup"
-	}
-	baseName := fmt.Sprintf("stako-%s-%s-%s.tar.gz", kind, id, time.Now().UTC().Format("20060102-150405"))
-	archivePath := filepath.Join(tmpDir, baseName)
-
-	dumpArgs := append(resticArgs, "dump", "--tag", id, "latest", "/", "--archive", "tar")
-	cmd := exec.Command("restic", dumpArgs...)
-	if len(resticEnv) > 0 {
-		cmd.Env = append(os.Environ(), resticEnv...)
-	}
-
-	outFile, err := os.Create(archivePath)
-	if err != nil {
-		resp.Error = err.Error()
-		return resp
-	}
-	gz := gzip.NewWriter(outFile)
-	cmd.Stdout = gz
-	var stderrBuf bytes.Buffer
-	cmd.Stderr = &stderrBuf
-	runErr := cmd.Run()
-	_ = gz.Close()
-	_ = outFile.Close()
-	if runErr != nil {
-		resp.Error = fmt.Sprintf("restic dump failed: %v: %s", runErr, strings.TrimSpace(stderrBuf.String()))
-		return resp
-	}
-
-	uploadPath := archivePath
-	uploadName := baseName
-	encrypted := false
-	if strings.TrimSpace(encPass) != "" {
-		encPath := archivePath + ".enc"
-		encCmd := exec.Command("openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-salt", "-in", archivePath, "-out", encPath, "-pass", "env:STAKO_BK_PASS")
-		encCmd.Env = append(os.Environ(), "STAKO_BK_PASS="+encPass)
-		if out, err := encCmd.CombinedOutput(); err != nil {
-			resp.Error = fmt.Sprintf("openssl encrypt failed: %v: %s", err, strings.TrimSpace(string(out)))
-			return resp
-		}
-		uploadPath = encPath
-		uploadName = baseName + ".enc"
-		encrypted = true
-	}
-
-	// Compute SHA-256 checksum
-	sumFile, err := os.Open(uploadPath)
-	if err != nil {
-		resp.Error = err.Error()
-		return resp
-	}
-	h := sha256.New()
-	_, _ = io.Copy(h, sumFile)
-	_ = sumFile.Close()
-	checksum := hex.EncodeToString(h.Sum(nil))[:16]
-
-	st, err := os.Stat(uploadPath)
-	if err != nil {
-		resp.Error = err.Error()
-		return resp
-	}
+	uploadPath := exported.FilePath
+	uploadName := exported.FileName
+	checksum := exported.Checksum
+	encrypted := exported.Encrypted
+	fileSize := exported.SizeBytes
 	host, _ := os.Hostname()
 	encLabel := "plain"
 	if encrypted {
 		encLabel = "AES-256-CBC (openssl)"
 	}
 
-	if st.Size() <= telegramChunkLimit {
+	if fileSize <= telegramChunkLimit {
 		caption := fmt.Sprintf("Stako Backup (%s)\nHost: %s\nID: %s\nSize: %.2f MB\nEncryption: %s\nSHA256: %s",
-			kind, host, id, float64(st.Size())/(1024*1024), encLabel, checksum)
+			kind, host, id, float64(fileSize)/(1024*1024), encLabel, checksum)
 		if err := sendTelegramDocument(botToken, chatID, threadID, uploadPath, uploadName, caption); err != nil {
 			resp.Error = err.Error()
 			return resp
 		}
 		resp.OK = true
-		resp.Output = fmt.Sprintf("Sent %s (%.2f MB) to Telegram", uploadName, float64(st.Size())/(1024*1024))
+		resp.Output = fmt.Sprintf("Sent %s (%.2f MB) to Telegram", uploadName, float64(fileSize)/(1024*1024))
 		return resp
 	}
 
 	// Split into <= 45 MB parts for Telegram Bot API compatibility
-	totalParts := int((st.Size() + telegramChunkLimit - 1) / telegramChunkLimit)
+	totalParts := int((fileSize + telegramChunkLimit - 1) / telegramChunkLimit)
 	src, err := os.Open(uploadPath)
 	if err != nil {
 		resp.Error = err.Error()
@@ -268,7 +201,7 @@ func runBackupTelegram(resp agentproto.Response, dryRun bool, logger *slog.Logge
 	buf := make([]byte, 1024*1024)
 	for partIdx := 1; partIdx <= totalParts; partIdx++ {
 		partName := fmt.Sprintf("%s.part_%03d", uploadName, partIdx)
-		partPath := filepath.Join(tmpDir, partName)
+		partPath := filepath.Join(exported.TmpDir, partName)
 		pf, err := os.Create(partPath)
 		if err != nil {
 			resp.Error = err.Error()
@@ -309,6 +242,6 @@ func runBackupTelegram(resp agentproto.Response, dryRun bool, logger *slog.Logge
 	}
 
 	resp.OK = true
-	resp.Output = fmt.Sprintf("Sent %s in %d parts (total %.2f MB) to Telegram", uploadName, totalParts, float64(st.Size())/(1024*1024))
+	resp.Output = fmt.Sprintf("Sent %s in %d parts (total %.2f MB) to Telegram", uploadName, totalParts, float64(fileSize)/(1024*1024))
 	return resp
 }

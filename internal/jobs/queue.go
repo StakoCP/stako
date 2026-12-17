@@ -203,6 +203,12 @@ func (q *Queue) runOne(ctx context.Context, id string) {
 		cmd = agentproto.CmdBackupPrune
 	case "backup.telegram":
 		cmd = agentproto.CmdBackupTelegram
+	case "backup.gdrive":
+		cmd = agentproto.CmdBackupGDrive
+	case "backup.rclone.install":
+		cmd = agentproto.CmdBackupRcloneInstall
+	case "backup.rclone.config":
+		cmd = agentproto.CmdBackupRcloneConfig
 	case "waf.apply":
 		cmd = agentproto.CmdWAFApply
 	case "git.deploy":

@@ -1877,6 +1877,56 @@ func TestBackupRemoteConfigAndPrune(t *testing.T) {
 		t.Fatalf("prune backups = %d: %s", rec.Code, rec.Body.String())
 	}
 
+	// Per-user Google Drive API backup config + test + send
+	rec = doReq(t, h, "PUT", "/api/v1/backups/gdrive/config", map[string]any{
+		"enabled":          true,
+		"client_id":        "12345.apps.googleusercontent.com",
+		"client_secret":    "gd-secret-val",
+		"refresh_token":    "1//0g-refresh-token",
+		"folder_id":        "folder_abc123",
+		"encrypt_password": "gd-aes-password",
+	}, cookies, csrf)
+	if rec.Code != 200 {
+		t.Fatalf("put gdrive config = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doReq(t, h, "GET", "/api/v1/backups/gdrive/config", nil, cookies, "")
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"has_client_secret":true`)) || !bytes.Contains(rec.Body.Bytes(), []byte(`"has_refresh_token":true`)) || bytes.Contains(rec.Body.Bytes(), []byte("gd-secret-val")) || bytes.Contains(rec.Body.Bytes(), []byte("1//0g-refresh-token")) {
+		t.Fatalf("get gdrive config = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doReq(t, h, "POST", "/api/v1/backups/gdrive/test", map[string]any{}, cookies, csrf)
+	if rec.Code != 200 {
+		t.Fatalf("test gdrive backup = %d: %s", rec.Code, rec.Body.String())
+	}
+	if bkCreated.Backup.ID != "" {
+		rec = doReq(t, h, "POST", "/api/v1/backups/"+bkCreated.Backup.ID+"/gdrive", nil, cookies, csrf)
+		if rec.Code != 202 {
+			t.Fatalf("send backup to gdrive = %d: %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	// Admin Restic+Rclone status, install, and config
+	rec = doReq(t, h, "GET", "/api/v1/backups/rclone/status", nil, cookies, "")
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"installed":true`)) {
+		t.Fatalf("get rclone status = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doReq(t, h, "POST", "/api/v1/backups/rclone/install", nil, cookies, csrf)
+	if rec.Code != 202 {
+		t.Fatalf("install rclone = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doReq(t, h, "PUT", "/api/v1/backups/config", map[string]any{
+		"target":        "rclone",
+		"rclone_remote": "gdrive",
+		"rclone_path":   "stako-backups",
+		"rclone_config": "[gdrive]\ntype = drive\nscope = drive\n",
+	}, cookies, csrf)
+	if rec.Code != 200 {
+		t.Fatalf("put rclone backup config = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doReq(t, h, "GET", "/api/v1/backups/config", nil, cookies, "")
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"has_rclone_config":true`)) {
+		t.Fatalf("get rclone backup config = %d: %s", rec.Code, rec.Body.String())
+	}
+
 	if valid, _, _, err := st.VerifyAuditChain(context.Background()); err != nil || !valid {
 		t.Fatalf("audit chain broken: valid=%v err=%v", valid, err)
 	}

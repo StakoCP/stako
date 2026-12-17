@@ -519,7 +519,7 @@ export interface MailQueueItem {
 }
 
 export type BackupKind = 'user_data' | 'system_config';
-export type BackupTarget = 'local' | 's3' | 'r2' | 'b2' | 'sftp';
+export type BackupTarget = 'local' | 's3' | 'r2' | 'b2' | 'sftp' | 'rclone';
 export type BackupStatus = 'completed' | 'running' | 'failed';
 
 export interface BackupConfig {
@@ -542,6 +542,26 @@ export interface BackupConfig {
   telegram_thread_id: string;
   has_telegram_token: boolean;
   has_telegram_encrypt_pass: boolean;
+  rclone_remote: string;
+  rclone_path: string;
+  has_rclone_config: boolean;
+}
+
+export interface GDriveBackupConfig {
+  enabled: boolean;
+  client_id: string;
+  folder_id: string;
+  has_client_secret: boolean;
+  has_refresh_token: boolean;
+  has_encrypt_password: boolean;
+}
+
+export interface RcloneStatus {
+  installed: boolean;
+  version: string;
+  config_exists: boolean;
+  config_path: string;
+  remotes: string[];
 }
 
 export interface Backup {

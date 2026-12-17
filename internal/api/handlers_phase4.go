@@ -778,7 +778,11 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 	if req.Target == "" {
 		req.Target = "local"
 	}
-	if !slices.Contains([]string{"local", "s3", "r2", "b2", "sftp"}, req.Target) {
+	if req.Target == "rclone" && ac.User.Role != "admin" {
+		WriteProblem(w, http.StatusForbidden, "forbidden", "Restic+Rclone target is admin only", "")
+		return
+	}
+	if !slices.Contains([]string{"local", "s3", "r2", "b2", "sftp", "rclone"}, req.Target) {
 		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Invalid target", "")
 		return
 	}
@@ -823,7 +827,27 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 				"id": bk.ID, "kind": bk.Kind, "target": bk.Target, "username": username,
 				"repo_url": repoURL, "repo_env": repoEnv,
 				"bot_token": botToken, "chat_id": cfg.TelegramChatID, "thread_id": cfg.TelegramThreadID,
-				"encrypt_passphrase": encryptPass,
+				"encrypt_password": encryptPass,
+			})
+		}
+	}
+	gdriveOwnerID := ac.User.ID
+	if uid != nil && *uid != "" {
+		gdriveOwnerID = *uid
+	}
+	if gcfg := s.loadGDriveBackupConfig(r.Context(), gdriveOwnerID); gcfg.Enabled && gcfg.ClientID != "" && gcfg.ClientSecretEnc != "" && gcfg.RefreshTokenEnc != "" {
+		clientSecret, csErr := s.enc.Decrypt(gcfg.ClientSecretEnc)
+		refreshToken, rtErr := s.enc.Decrypt(gcfg.RefreshTokenEnc)
+		var gdPass string
+		if gcfg.EncryptPassEnc != "" {
+			gdPass, _ = s.enc.Decrypt(gcfg.EncryptPassEnc)
+		}
+		if csErr == nil && rtErr == nil && clientSecret != "" && refreshToken != "" {
+			_, _ = s.jobs.Enqueue(r.Context(), "backup.gdrive", ac.User.ID, map[string]any{
+				"id": bk.ID, "kind": bk.Kind, "target": bk.Target, "username": username,
+				"repo_url": repoURL, "repo_env": repoEnv,
+				"client_id": gcfg.ClientID, "client_secret": clientSecret, "refresh_token": refreshToken,
+				"folder_id": gcfg.FolderID, "encrypt_password": gdPass,
 			})
 		}
 	}
@@ -877,6 +901,9 @@ type backupConfig struct {
 	TelegramChatID         string `json:"telegram_chat_id,omitempty"`
 	TelegramThreadID       string `json:"telegram_thread_id,omitempty"`
 	TelegramEncryptPassEnc string `json:"telegram_encrypt_pass_enc,omitempty"`
+	RcloneRemote           string `json:"rclone_remote,omitempty"`
+	RclonePath             string `json:"rclone_path,omitempty"`
+	RcloneConfigEnc        string `json:"rclone_config_enc,omitempty"`
 }
 
 func (s *Server) loadBackupConfig(ctx context.Context) backupConfig {
@@ -947,6 +974,17 @@ func (s *Server) buildResticArgs(ctx context.Context, target string) (string, ma
 			}
 			return fmt.Sprintf("sftp:%s@%s:%d:%s", cfg.SFTPUser, cfg.SFTPHost, port, p), env
 		}
+	case "rclone":
+		remote := strings.TrimSpace(cfg.RcloneRemote)
+		if remote == "" {
+			remote = "gdrive"
+		}
+		p := strings.Trim(strings.TrimSpace(cfg.RclonePath), "/")
+		if p == "" {
+			p = "stako-backups"
+		}
+		env["RCLONE_CONFIG"] = "/etc/stako/rclone.conf"
+		return fmt.Sprintf("rclone:%s:%s", remote, p), env
 	}
 	return "", env
 }
@@ -978,6 +1016,9 @@ func (s *Server) handleGetBackupConfig(w http.ResponseWriter, r *http.Request) {
 		"telegram_thread_id":        cfg.TelegramThreadID,
 		"has_telegram_token":        cfg.TelegramBotTokenEnc != "",
 		"has_telegram_encrypt_pass": cfg.TelegramEncryptPassEnc != "",
+		"rclone_remote":             cfg.RcloneRemote,
+		"rclone_path":               cfg.RclonePath,
+		"has_rclone_config":         cfg.RcloneConfigEnc != "",
 	})
 }
 
@@ -1007,6 +1048,9 @@ func (s *Server) handleSetBackupConfig(w http.ResponseWriter, r *http.Request) {
 		TelegramChatID      string `json:"telegram_chat_id"`
 		TelegramThreadID    string `json:"telegram_thread_id"`
 		TelegramEncryptPass string `json:"telegram_encrypt_pass"`
+		RcloneRemote        string `json:"rclone_remote"`
+		RclonePath          string `json:"rclone_path"`
+		RcloneConfig        string `json:"rclone_config"`
 	}
 	if err := DecodeJSON(r, &req); err != nil {
 		WriteProblem(w, http.StatusBadRequest, "validation", "Invalid request", err.Error())
@@ -1015,7 +1059,7 @@ func (s *Server) handleSetBackupConfig(w http.ResponseWriter, r *http.Request) {
 	if req.Target == "" {
 		req.Target = "local"
 	}
-	if !slices.Contains([]string{"local", "s3", "r2", "b2", "sftp"}, req.Target) {
+	if !slices.Contains([]string{"local", "s3", "r2", "b2", "sftp", "rclone"}, req.Target) {
 		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Invalid target", "")
 		return
 	}
@@ -1046,6 +1090,15 @@ func (s *Server) handleSetBackupConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		tgPassEnc = enc
+	}
+	rcloneConfEnc := prev.RcloneConfigEnc
+	if strings.TrimSpace(req.RcloneConfig) != "" {
+		enc, err := s.enc.Encrypt(strings.TrimSpace(req.RcloneConfig))
+		if err != nil {
+			WriteProblem(w, http.StatusInternalServerError, "internal", "Encryption failed", err.Error())
+			return
+		}
+		rcloneConfEnc = enc
 	}
 	if req.KeepDaily <= 0 {
 		req.KeepDaily = 7
@@ -1082,14 +1135,31 @@ func (s *Server) handleSetBackupConfig(w http.ResponseWriter, r *http.Request) {
 		TelegramChatID:         strings.TrimSpace(req.TelegramChatID),
 		TelegramThreadID:       strings.TrimSpace(req.TelegramThreadID),
 		TelegramEncryptPassEnc: tgPassEnc,
+		RcloneRemote:           strings.TrimSpace(req.RcloneRemote),
+		RclonePath:             strings.TrimSpace(req.RclonePath),
+		RcloneConfigEnc:        rcloneConfEnc,
 	}
 	raw, _ := json.Marshal(cfg)
 	if err := s.store.SetSetting(r.Context(), "backup_config", string(raw)); err != nil {
 		handleStoreErr(w, err)
 		return
 	}
+	var jobID *string
+	if cfg.Target == "rclone" || strings.TrimSpace(req.RcloneConfig) != "" {
+		var plainRcloneConf string
+		if cfg.RcloneConfigEnc != "" {
+			plainRcloneConf, _ = s.enc.Decrypt(cfg.RcloneConfigEnc)
+		}
+		if j, err := s.jobs.Enqueue(r.Context(), "backup.rclone.config", ac.User.ID, map[string]any{
+			"rclone_remote": cfg.RcloneRemote,
+			"rclone_path":   cfg.RclonePath,
+			"rclone_config": plainRcloneConf,
+		}); err == nil {
+			jobID = &j.ID
+		}
+	}
 	s.audit(r, ac.User, "backup.config_update", "backup", "config", "success", map[string]any{"target": cfg.Target})
-	WriteJSON(w, http.StatusOK, map[string]any{"status": "saved", "target": cfg.Target})
+	WriteJSON(w, http.StatusOK, map[string]any{"status": "saved", "target": cfg.Target, "job_id": jobID})
 }
 
 func (s *Server) handlePruneBackups(w http.ResponseWriter, r *http.Request) {

@@ -1846,6 +1846,18 @@ logfile /var/log/redis/redis-server-%s.log
 	case agentproto.CmdBackupTelegram:
 		return runBackupTelegram(resp, dryRun, logger, req.Args)
 
+	case agentproto.CmdBackupGDrive:
+		return runBackupGDrive(resp, dryRun, logger, req.Args)
+
+	case agentproto.CmdBackupRcloneStatus:
+		return runBackupRcloneStatus(resp, dryRun)
+
+	case agentproto.CmdBackupRcloneInstall:
+		return runBackupRcloneInstall(resp, dryRun, logger)
+
+	case agentproto.CmdBackupRcloneConfig:
+		return runBackupRcloneConfig(resp, dryRun, logger, req.Args)
+
 	case agentproto.CmdFileList:
 		p, _ := req.Args["path"].(string)
 		if dryRun {
@@ -2645,6 +2657,11 @@ func ensureResticRepo(logger *slog.Logger, reqArgs map[string]any) ([]string, []
 	}
 	if repo == "" {
 		repo = "/var/backups/stako/restic-repo"
+	}
+	if strings.HasPrefix(repo, "rclone:") {
+		if _, err := ensureRcloneInstalled(logger); err != nil {
+			return nil, nil, err
+		}
 	}
 	var extraEnv []string
 	if rawEnv, ok := reqArgs["repo_env"].(map[string]any); ok {
