@@ -2,13 +2,42 @@
 package api
 
 import (
+	"context"
+	"fmt"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/StakoCP/stako/internal/agentproto"
 	"github.com/StakoCP/stako/internal/crypto"
 	"github.com/StakoCP/stako/internal/store"
 )
+
+func (s *Server) recordLoginFailure(r *http.Request, ip, username, reason string) {
+	ipKey := "ip:" + ip
+	ipUserKey := "ipuser:" + ip + ":" + strings.ToLower(username)
+	userKey := "user:" + strings.ToLower(username)
+
+	lockouts := s.limiter.RecordFailure(ipKey)
+	s.limiter.RecordFailure(ipUserKey)
+	s.userLimiter.RecordFailure(userKey)
+
+	if s.logger != nil {
+		s.logger.Warn("auth.login_failed", "ip", ip, "username", username, "reason", reason, "lockouts", lockouts)
+	}
+	if lockouts >= 2 && s.agent != nil {
+		go func(targetIP string) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, _ = s.agent.Call(ctx, agentproto.CmdFirewallBan, map[string]any{
+				"ip":   targetIP,
+				"jail": "stako-auth",
+			})
+		}(ip)
+	}
+}
 
 func (s *Server) verifyTOTPOrRecovery(r *http.Request, u *store.User, code string) bool {
 	code = strings.TrimSpace(code)
@@ -38,16 +67,39 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := ClientIP(r)
 	ipKey := "ip:" + ip
+	ipUserKey := "ipuser:" + ip + ":" + strings.ToLower(req.Username)
 	userKey := "user:" + strings.ToLower(req.Username)
-	if !s.limiter.Allow(ipKey) || !s.limiter.Allow(userKey) {
-		WriteProblem(w, http.StatusTooManyRequests, "rate-limited", "Too many login attempts", "Please wait a few minutes before trying again")
+	if ok, retry := s.limiter.AllowWithRetry(ipKey); !ok {
+		secs := int(math.Ceil(retry.Seconds()))
+		if secs < 1 {
+			secs = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		WriteProblem(w, http.StatusTooManyRequests, "rate-limited", "Too many login attempts", fmt.Sprintf("Please wait %d seconds before trying again", secs))
+		return
+	}
+	if ok, retry := s.limiter.AllowWithRetry(ipUserKey); !ok {
+		secs := int(math.Ceil(retry.Seconds()))
+		if secs < 1 {
+			secs = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		WriteProblem(w, http.StatusTooManyRequests, "rate-limited", "Too many login attempts", fmt.Sprintf("Please wait %d seconds before trying again", secs))
+		return
+	}
+	if ok, retry := s.userLimiter.AllowWithRetry(userKey); !ok {
+		secs := int(math.Ceil(retry.Seconds()))
+		if secs < 1 {
+			secs = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		WriteProblem(w, http.StatusTooManyRequests, "rate-limited", "Too many login attempts", fmt.Sprintf("Please wait %d seconds before trying again", secs))
 		return
 	}
 
 	u, err := s.store.GetUserByUsername(r.Context(), req.Username)
 	if err != nil || !crypto.VerifyPassword(req.Password, u.PasswordHash) {
-		s.limiter.RecordFailure(ipKey)
-		s.limiter.RecordFailure(userKey)
+		s.recordLoginFailure(r, ip, req.Username, "invalid_credentials")
 		s.audit(r, u, "auth.login", "user", req.Username, "failure", map[string]any{"reason": "invalid_credentials"})
 		WriteProblem(w, http.StatusUnauthorized, "invalid-credentials", "Invalid credentials", "Username or password is incorrect")
 		return
@@ -68,8 +120,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !s.verifyTOTPOrRecovery(r, u, req.TOTPCode) {
-			s.limiter.RecordFailure(ipKey)
-			s.limiter.RecordFailure(userKey)
+			s.recordLoginFailure(r, ip, req.Username, "invalid_totp")
 			s.audit(r, u, "auth.login", "user", u.ID, "failure", map[string]any{"reason": "invalid_totp"})
 			WriteProblem(w, http.StatusUnauthorized, "invalid-credentials", "Invalid authentication code", "The 2FA code is incorrect")
 			return
@@ -77,7 +128,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.limiter.Reset(ipKey)
-	s.limiter.Reset(userKey)
+	s.limiter.Reset(ipUserKey)
+	s.userLimiter.Reset(userKey)
 
 	rawToken, _ := crypto.RandomHex(32)
 	csrfToken, _ := crypto.RandomHex(24)

@@ -28,6 +28,7 @@ type Server struct {
 	enc          *crypto.EnvelopeEncryptor
 	logger       *slog.Logger
 	limiter      *RateLimiter
+	userLimiter  *RateLimiter
 	webFS        fs.FS
 	insecureHTTP bool
 	idleTimeout  time.Duration
@@ -54,6 +55,7 @@ func NewServer(cfg Config) *Server {
 		enc:          cfg.Encryptor,
 		logger:       cfg.Logger,
 		limiter:      NewRateLimiter(5, 5*time.Minute),
+		userLimiter:  NewRateLimiter(20, 5*time.Minute),
 		webFS:        cfg.WebFS,
 		insecureHTTP: cfg.InsecureHTTP,
 		idleTimeout:  30 * time.Minute,

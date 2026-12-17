@@ -491,6 +491,24 @@ UNIT
     fi
     chown -R stako:stako /var/lib/stako
   fi
+  mkdir -p /etc/fail2ban/filter.d /etc/fail2ban/jail.d
+  cat > /etc/fail2ban/filter.d/stako-auth.conf <<'F2BFILTER'
+[Definition]
+failregex = auth\.login_failed.*ip=<HOST>\b
+            "msg":"auth\.login_failed".*"ip":"<HOST>"
+ignoreregex =
+F2BFILTER
+  cat > /etc/fail2ban/jail.d/stako-auth.conf <<'F2BJAIL'
+[stako-auth]
+enabled = true
+port = 8083
+filter = stako-auth
+backend = systemd
+journalmatch = _SYSTEMD_UNIT=stako-core.service
+maxretry = 10
+findtime = 600
+bantime = 3600
+F2BJAIL
   systemctl enable --now nftables fail2ban auditd nginx stako-agent stako-core
 }
 

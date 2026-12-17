@@ -39,6 +39,7 @@ const (
 	CmdSSHKeySync            = "ssh.key_sync"
 	CmdFirewallApply         = "firewall.apply"
 	CmdFirewallBans          = "firewall.bans"
+	CmdFirewallBan           = "firewall.ban"
 	CmdFirewallUnban         = "firewall.unban"
 	CmdSecurityScan          = "security.scan"
 	CmdUpdatesList           = "updates.list"

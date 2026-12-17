@@ -1166,6 +1166,29 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		}
 		return runExec(resp, false, logger, "fail2ban-client", "status")
 
+	case agentproto.CmdFirewallBan:
+		ipStr, _ := req.Args["ip"].(string)
+		jail, _ := req.Args["jail"].(string)
+		if jail == "" {
+			jail = "stako-auth"
+		}
+		parsedIP := net.ParseIP(strings.TrimSpace(ipStr))
+		if parsedIP == nil || parsedIP.IsLoopback() {
+			resp.Error = "invalid or loopback ip"
+			return resp
+		}
+		if dryRun {
+			resp.OK = true
+			resp.Output = "[dry-run] banned " + parsedIP.String() + " in " + jail
+			return resp
+		}
+		if out, err := exec.Command("fail2ban-client", "set", jail, "banip", parsedIP.String()).CombinedOutput(); err == nil {
+			resp.OK = true
+			resp.Output = strings.TrimSpace(string(out))
+			return resp
+		}
+		return runExec(resp, false, logger, "fail2ban-client", "set", "sshd", "banip", parsedIP.String())
+
 	case agentproto.CmdFirewallUnban:
 		ip, _ := req.Args["ip"].(string)
 		jail, _ := req.Args["jail"].(string)

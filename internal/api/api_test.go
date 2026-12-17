@@ -2136,3 +2136,63 @@ func TestDockerPersistentVolumesAndUpdate(t *testing.T) {
 		t.Fatalf("audit chain broken: valid=%v err=%v", valid, err)
 	}
 }
+
+func TestBruteForceProgressiveBackoffAndAntiLockoutDoS(t *testing.T) {
+	rl := NewRateLimiter(2, time.Minute)
+	if lockouts := rl.RecordFailure("ip:1.2.3.4"); lockouts != 0 {
+		t.Fatalf("expected 0 lockouts after 1st failure, got %d", lockouts)
+	}
+	if lockouts := rl.RecordFailure("ip:1.2.3.4"); lockouts != 1 {
+		t.Fatalf("expected 1 lockout after 2nd failure, got %d", lockouts)
+	}
+	ok, retry := rl.AllowWithRetry("ip:1.2.3.4")
+	if ok || retry <= 0 {
+		t.Fatalf("expected blocked with retry > 0, got ok=%v retry=%v", ok, retry)
+	}
+	// Escalate to 2nd lockout (3x window = 3m)
+	if lockouts := rl.RecordFailure("ip:1.2.3.4"); lockouts != 2 {
+		t.Fatalf("expected 2nd lockout, got %d", lockouts)
+	}
+	_, retry2 := rl.AllowWithRetry("ip:1.2.3.4")
+	if retry2 <= 2*time.Minute {
+		t.Fatalf("expected escalated lockout > 2m, got %v", retry2)
+	}
+	rl.Reset("ip:1.2.3.4")
+	if ok, _ := rl.AllowWithRetry("ip:1.2.3.4"); !ok {
+		t.Fatalf("expected allowed after Reset")
+	}
+
+	_, _, h := setupTestServer(t)
+	for i := 0; i < 5; i++ {
+		bodyBytes, _ := json.Marshal(map[string]string{"username": "admin", "password": "wrong-password"})
+		req := httptest.NewRequest("POST", "/api/v1/auth/login", bytes.NewReader(bodyBytes))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "203.0.113.99:54321"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != 401 {
+			t.Fatalf("attempt %d: expected 401, got %d", i+1, rec.Code)
+		}
+	}
+	// 6th attempt from attacker IP -> 429 with Retry-After
+	bodyBytes, _ := json.Marshal(map[string]string{"username": "admin", "password": "wrong-password"})
+	req := httptest.NewRequest("POST", "/api/v1/auth/login", bytes.NewReader(bodyBytes))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "203.0.113.99:54321"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 429 || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 with Retry-After, got %d headers=%v", rec.Code, rec.Header())
+	}
+
+	// Legitimate admin from a different IP should NOT be locked out by attacker's 5 failures
+	goodBody, _ := json.Marshal(map[string]string{"username": "admin", "password": "Admin-Strong-Password-123"})
+	goodReq := httptest.NewRequest("POST", "/api/v1/auth/login", bytes.NewReader(goodBody))
+	goodReq.Header.Set("Content-Type", "application/json")
+	goodReq.RemoteAddr = "198.51.100.10:12345"
+	goodRec := httptest.NewRecorder()
+	h.ServeHTTP(goodRec, goodReq)
+	if goodRec.Code != 200 {
+		t.Fatalf("legitimate admin login blocked = %d: %s", goodRec.Code, goodRec.Body.String())
+	}
+}
