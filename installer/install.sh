@@ -537,18 +537,18 @@ main() {
     vps_ip="$(detect_vps_ip)"
     echo ""
     echo "===================================================================="
-    echo "  STAKO CONTROL PANEL — AKSES & KREDENSIAL PANEL / PANEL ACCESS"
+    echo "  STAKO CONTROL PANEL — PANEL ACCESS & CREDENTIALS"
     echo "===================================================================="
     echo "  Panel URL  : https://${vps_ip}:8083"
     if [[ -n "${ADMIN_USER:-}" ]]; then
       echo "  Username   : ${ADMIN_USER}"
       echo "  Password   : ${ADMIN_PASS}"
     else
-      echo "  Username   : (akun admin sudah ada di /var/lib/stako/stako.db)"
+      echo "  Username   : (existing admin account in /var/lib/stako/stako.db)"
     fi
     echo "--------------------------------------------------------------------"
-    echo "  Simpan URL & kredensial di atas sebelum menutup terminal ini."
-    echo "  Log instalasi lengkap: ${LOG_FILE}"
+    echo "  Please save the URL & credentials above before closing this terminal."
+    echo "  Full install log: ${LOG_FILE}"
     echo "===================================================================="
     echo ""
   else
