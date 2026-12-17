@@ -27,9 +27,11 @@ type Server struct {
 	jobs         *jobs.Queue
 	enc          *crypto.EnvelopeEncryptor
 	logger       *slog.Logger
-	limiter      *RateLimiter
-	userLimiter  *RateLimiter
-	webFS        fs.FS
+	limiter        *RateLimiter
+	userLimiter    *RateLimiter
+	apiKeyLimiter  *RateLimiter
+	apiFloodLimiter *RateLimiter
+	webFS          fs.FS
 	insecureHTTP bool
 	idleTimeout  time.Duration
 	absTimeout   time.Duration
@@ -54,9 +56,11 @@ func NewServer(cfg Config) *Server {
 		jobs:         cfg.Jobs,
 		enc:          cfg.Encryptor,
 		logger:       cfg.Logger,
-		limiter:      NewRateLimiter(5, 5*time.Minute),
-		userLimiter:  NewRateLimiter(20, 5*time.Minute),
-		webFS:        cfg.WebFS,
+		limiter:         NewRateLimiter(5, 5*time.Minute),
+		userLimiter:     NewRateLimiter(20, 5*time.Minute),
+		apiKeyLimiter:   NewRateLimiter(20, 5*time.Minute),
+		apiFloodLimiter: NewRateLimiter(300, time.Minute),
+		webFS:           cfg.WebFS,
 		insecureHTTP: cfg.InsecureHTTP,
 		idleTimeout:  30 * time.Minute,
 		absTimeout:   12 * time.Hour,

@@ -2196,3 +2196,81 @@ func TestBruteForceProgressiveBackoffAndAntiLockoutDoS(t *testing.T) {
 		t.Fatalf("legitimate admin login blocked = %d: %s", goodRec.Code, goodRec.Body.String())
 	}
 }
+
+func TestAPIServiceSecurityHardening(t *testing.T) {
+	_, st, h := setupTestServer(t)
+
+	// 1. Security headers + Cache-Control: no-store on /api/
+	healthReq := httptest.NewRequest("GET", "/api/v1/health", nil)
+	healthReq.RemoteAddr = "198.51.100.50:1234"
+	healthRec := httptest.NewRecorder()
+	h.ServeHTTP(healthRec, healthReq)
+	if healthRec.Code != 200 {
+		t.Fatalf("health = %d", healthRec.Code)
+	}
+	if !bytes.Contains([]byte(healthRec.Header().Get("Cache-Control")), []byte("no-store")) {
+		t.Fatalf("expected Cache-Control no-store on /api/, got %q", healthRec.Header().Get("Cache-Control"))
+	}
+	if healthRec.Header().Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("expected X-Frame-Options DENY, got %q", healthRec.Header().Get("X-Frame-Options"))
+	}
+
+	// 2. API key brute-force rate limiting (20 invalid keys -> 429 with Retry-After)
+	for i := 0; i < 20; i++ {
+		req := httptest.NewRequest("GET", "/api/v1/domains", nil)
+		req.Header.Set("Authorization", "Bearer invalid-key-guess")
+		req.RemoteAddr = "203.0.113.77:9999"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != 401 {
+			t.Fatalf("attempt %d: expected 401, got %d", i+1, rec.Code)
+		}
+	}
+	blockedReq := httptest.NewRequest("GET", "/api/v1/domains", nil)
+	blockedReq.Header.Set("Authorization", "Bearer invalid-key-guess")
+	blockedReq.RemoteAddr = "203.0.113.77:9999"
+	blockedRec := httptest.NewRecorder()
+	h.ServeHTTP(blockedRec, blockedReq)
+	if blockedRec.Code != 429 || blockedRec.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 with Retry-After on API key brute-force, got %d", blockedRec.Code)
+	}
+
+	// 3. API key cannot bypass requireReauth or Emergency Lockdown (for non-admin)
+	pwHash, _ := crypto.HashPassword("User-Pass-123!")
+	userObj := &store.User{
+		ID: "u_sec_1", Username: "secuser", Email: "sec@example.com",
+		PasswordHash: pwHash, Role: "user", Status: "active",
+	}
+	if err := st.CreateUser(context.Background(), userObj); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	rawKey := "stk_test_sec_key_123456"
+	if err := st.CreateApiKey(context.Background(), &store.ApiKey{
+		ID: "ak_sec_1", UserID: userObj.ID, Name: "test", Prefix: "stk_test",
+		KeyHash: crypto.SHA256Hex(rawKey), Scopes: []string{"read", "write"},
+	}); err != nil {
+		t.Fatalf("create api key: %v", err)
+	}
+
+	// API key blocked from step-up reauth endpoint (creating API keys)
+	keyReq := httptest.NewRequest("POST", "/api/v1/api-keys", bytes.NewReader([]byte(`{"name":"nested","scopes":["read"]}`)))
+	keyReq.Header.Set("Authorization", "Bearer "+rawKey)
+	keyReq.Header.Set("Content-Type", "application/json")
+	keyReq.RemoteAddr = "198.51.100.51:1234"
+	keyRec := httptest.NewRecorder()
+	h.ServeHTTP(keyRec, keyReq)
+	if keyRec.Code != 403 {
+		t.Fatalf("expected 403 for API key on requireReauth endpoint, got %d: %s", keyRec.Code, keyRec.Body.String())
+	}
+
+	// Non-admin API key blocked during Emergency Lockdown
+	_ = st.SetSetting(context.Background(), "lockdown_enabled", "true")
+	ldReq := httptest.NewRequest("GET", "/api/v1/domains", nil)
+	ldReq.Header.Set("Authorization", "Bearer "+rawKey)
+	ldReq.RemoteAddr = "198.51.100.51:1234"
+	ldRec := httptest.NewRecorder()
+	h.ServeHTTP(ldRec, ldReq)
+	if ldRec.Code != 403 {
+		t.Fatalf("expected 403 for non-admin API key during lockdown, got %d: %s", ldRec.Code, ldRec.Body.String())
+	}
+}

@@ -6,10 +6,13 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,14 +58,43 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 				"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Permitted-Cross-Domain-Policies", "none")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+			w.Header().Set("Pragma", "no-cache")
+		}
 		if !s.insecureHTTP {
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
 
+		ip := ClientIP(r)
+		if strings.HasPrefix(r.URL.Path, "/api/") && s.apiFloodLimiter != nil {
+			if ok, retry := s.apiFloodLimiter.AllowRequest("flood:" + ip); !ok {
+				secs := int(math.Ceil(retry.Seconds()))
+				if secs < 1 {
+					secs = 1
+				}
+				w.Header().Set("Retry-After", strconv.Itoa(secs))
+				WriteProblem(w, http.StatusTooManyRequests, "rate-limited", "Too many API requests", fmt.Sprintf("Please wait %d seconds before trying again", secs))
+				return
+			}
+		}
+
 		start := time.Now()
 		rw := &statusRecorder{ResponseWriter: w, status: 200}
+		defer func() {
+			if rec := recover(); rec != nil {
+				if s.logger != nil {
+					s.logger.Error("http_panic_recovered", "corr_id", corrID, "method", r.Method, "path", r.URL.Path, "panic", rec)
+				}
+				if rw.status == 200 {
+					WriteProblem(w, http.StatusInternalServerError, "internal", "Internal server error", "")
+				}
+			}
+		}()
 		next.ServeHTTP(rw, r.WithContext(ctx))
 		s.logger.LogAttrs(ctx, slog.LevelInfo, "http_request",
 			slog.String("corr_id", corrID),
@@ -142,17 +174,37 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) authWithAPIKey(w http.ResponseWriter, r *http.Request, raw string, next http.HandlerFunc) {
+	ip := ClientIP(r)
+	ipKey := "apikey_ip:" + ip
+	if s.apiKeyLimiter != nil {
+		if ok, retry := s.apiKeyLimiter.AllowWithRetry(ipKey); !ok {
+			secs := int(math.Ceil(retry.Seconds()))
+			if secs < 1 {
+				secs = 1
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(secs))
+			WriteProblem(w, http.StatusTooManyRequests, "rate-limited", "Too many invalid API key attempts", fmt.Sprintf("Please wait %d seconds before trying again", secs))
+			return
+		}
+	}
+
 	k, err := s.store.GetApiKeyByHash(r.Context(), crypto.SHA256Hex(raw))
 	if err != nil {
+		if s.apiKeyLimiter != nil {
+			s.apiKeyLimiter.RecordFailure(ipKey)
+		}
 		WriteProblem(w, http.StatusUnauthorized, "unauthenticated", "Invalid API key", "")
 		return
 	}
 	now := time.Now().UTC()
 	if k.ExpiresAt != nil && now.After(*k.ExpiresAt) {
+		if s.apiKeyLimiter != nil {
+			s.apiKeyLimiter.RecordFailure(ipKey)
+		}
 		WriteProblem(w, http.StatusUnauthorized, "unauthenticated", "API key expired", "")
 		return
 	}
-	if len(k.AllowedIPs) > 0 && !ipAllowed(ClientIP(r), k.AllowedIPs) {
+	if len(k.AllowedIPs) > 0 && !ipAllowed(ip, k.AllowedIPs) {
 		WriteProblem(w, http.StatusForbidden, "forbidden", "IP not allowed", "Your IP is not in this API key allowlist")
 		return
 	}
@@ -169,6 +221,13 @@ func (s *Server) authWithAPIKey(w http.ResponseWriter, r *http.Request, raw stri
 	if err != nil || u.Status != "active" {
 		WriteProblem(w, http.StatusUnauthorized, "unauthenticated", "Account unavailable", "")
 		return
+	}
+	if s.isLockdown(r.Context()) && u.Role != "admin" {
+		WriteProblem(w, http.StatusForbidden, "forbidden", "Lockdown active", "Panel is in emergency lockdown mode")
+		return
+	}
+	if s.apiKeyLimiter != nil {
+		s.apiKeyLimiter.Reset(ipKey)
 	}
 	s.store.TouchApiKey(r.Context(), k.ID, now)
 	ctx := context.WithValue(r.Context(), ctxAuthKey, &AuthContext{User: u, APIKey: k})
@@ -197,10 +256,10 @@ func (s *Server) requireReauth(w http.ResponseWriter, r *http.Request) bool {
 	if ac == nil {
 		return false
 	}
-	// API keys cannot perform step-up reauth; only interactive sessions or allow if write-scoped?
-	// Per PRD SEC-A5, sensitive actions require step-up re-authentication on session.
+	// Per PRD SEC-A5, sensitive actions require step-up re-authentication on an interactive session.
 	if ac.Session == nil {
-		return true
+		WriteProblem(w, http.StatusForbidden, "reauth-required", "Interactive session required", "This sensitive action requires an interactive session with step-up re-authentication")
+		return false
 	}
 	if ac.Session.ReauthUntil == nil || time.Now().UTC().After(*ac.Session.ReauthUntil) {
 		WriteProblem(w, http.StatusForbidden, "reauth-required", "Re-authentication required", "Please confirm your password/2FA to continue")

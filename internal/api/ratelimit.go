@@ -112,3 +112,24 @@ func (rl *RateLimiter) Reset(key string) {
 	defer rl.mu.Unlock()
 	delete(rl.buckets, key)
 }
+
+// AllowRequest enforces a fixed-window request rate limit (e.g. 300 req/min per IP)
+// for general API flood protection, returning whether allowed and retry-after duration.
+func (rl *RateLimiter) AllowRequest(key string) (bool, time.Duration) {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	now := time.Now()
+	b, ok := rl.buckets[key]
+	if !ok || now.After(b.resetAt) {
+		rl.buckets[key] = &bucket{
+			failures: 1,
+			resetAt:  now.Add(rl.window),
+		}
+		return true, 0
+	}
+	b.failures++
+	if b.failures > rl.limit {
+		return false, time.Until(b.resetAt)
+	}
+	return true, 0
+}
