@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.0 (2026-12-17)
+
+### Features
+- **Global Panel Update & Restart Recovery Banner:**
+  - Added reactive `panelStatus` monitor (`web/src/lib/panelStatus.svelte.ts`) hooked into `api.ts` (network errors, `502`/`503`/`504`) and `SecurityView.svelte` (`POST /api/v1/system/update`).
+  - Displays a global warning banner in `Layout.svelte` whenever Stako is updating or restarting, polls `/api/v1/health` automatically every 3 seconds, and reloads the page cleanly once the server is back online.
+- **Installer Panel Access & Credentials Summary Box:**
+  - Updated `installer/install.sh` to capture `bootstrap-admin` output cleanly, detect the VPS public IPv4 (`detect_vps_ip`), and print a clear English summary box at the very end of installation with `https://<VPS_IP>:8083`, `Username`, and `Password`.
+
 ## v0.3.1 (2026-12-17)
 
 ### Fixes
