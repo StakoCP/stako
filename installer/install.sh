@@ -458,12 +458,35 @@ WantedBy=multi-user.target
 UNIT
 
   systemctl daemon-reload
+  ADMIN_USER=""
+  ADMIN_PASS=""
   if [[ ! -f /var/lib/stako/stako.db ]]; then
     log "Bootstrapping initial admin user..."
-    stako-core bootstrap-admin --db /var/lib/stako/stako.db || true
+    local bootstrap_out
+    bootstrap_out="$(stako-core bootstrap-admin --db /var/lib/stako/stako.db 2>&1 || true)"
+    ADMIN_USER="$(printf '%s\n' "$bootstrap_out" | sed -n 's/^Admin user created: \([^ ]*\).*/\1/p' | head -n1)"
+    ADMIN_PASS="$(printf '%s\n' "$bootstrap_out" | sed -n 's/^Generated password.*: //p' | head -n1)"
+    if [[ -z "$ADMIN_USER" ]] && [[ -n "$bootstrap_out" ]]; then
+      printf '%s\n' "$bootstrap_out"
+    fi
     chown -R stako:stako /var/lib/stako
   fi
   systemctl enable --now nftables fail2ban auditd nginx stako-agent stako-core
+}
+
+detect_vps_ip() {
+  local ip=""
+  ip="$(curl -4 -fsSL -m 4 https://api.ipify.org 2>/dev/null || true)"
+  if [[ -z "$ip" ]]; then
+    ip="$(curl -4 -fsSL -m 4 https://ifconfig.me 2>/dev/null || true)"
+  fi
+  if [[ -z "$ip" ]]; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+  fi
+  if [[ -z "$ip" ]]; then
+    ip="127.0.0.1"
+  fi
+  printf '%s' "$ip"
 }
 
 main() {
@@ -510,7 +533,24 @@ main() {
   apply_hardening_and_systemd
 
   if [[ "$DRY_RUN" -eq 0 ]]; then
-    log "Done! Panel listening on https://$(hostname -f 2>/dev/null || echo localhost):8083"
+    local vps_ip
+    vps_ip="$(detect_vps_ip)"
+    echo ""
+    echo "===================================================================="
+    echo "  STAKO CONTROL PANEL — AKSES & KREDENSIAL PANEL / PANEL ACCESS"
+    echo "===================================================================="
+    echo "  Panel URL  : https://${vps_ip}:8083"
+    if [[ -n "${ADMIN_USER:-}" ]]; then
+      echo "  Username   : ${ADMIN_USER}"
+      echo "  Password   : ${ADMIN_PASS}"
+    else
+      echo "  Username   : (akun admin sudah ada di /var/lib/stako/stako.db)"
+    fi
+    echo "--------------------------------------------------------------------"
+    echo "  Simpan URL & kredensial di atas sebelum menutup terminal ini."
+    echo "  Log instalasi lengkap: ${LOG_FILE}"
+    echo "===================================================================="
+    echo ""
   else
     log "Dry-run complete. No system changes were made."
   fi
