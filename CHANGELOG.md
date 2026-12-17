@@ -19,6 +19,10 @@
   - Added progressive exponential lockout backoff (`5m → 15m → 1h → 24h`) with `Retry-After` headers on `429 Too Many Requests`.
   - Separated strict per-IP/IP+username rate limiting (`5` failures / `5m`) from higher-threshold distributed username throttling (`20` failures / `5m`) so an attacker from one IP cannot lock out a legitimate admin logging in from another IP.
   - Added `CmdFirewallBan` (`firewall.ban`) auto-triggered on repeated IP lockouts (`lockouts >= 2`) and configured Fail2Ban filter/jail `stako-auth` in `installer/install.sh`.
+- **API Service Security Hardening (`internal/api/middleware.go`, `internal/api/ratelimit.go`, `cmd/stako-core/main.go`):**
+  - Enforced Emergency Lockdown Mode (`403`) on non-admin API keys and required interactive step-up sessions for `requireReauth` endpoints.
+  - Added API key brute-force rate limiting (`20` invalid attempts / `5m` per IP) and per-IP `/api/` flood protection (`300 req/min`) returning `429 Too Many Requests` with `Retry-After`.
+  - Added `Cache-Control: no-store` on `/api/` responses, `X-Frame-Options: DENY`, `X-Permitted-Cross-Domain-Policies: none`, panic recovery middleware, and `MaxHeaderBytes: 1 MiB` on the HTTP server.
 
 ## v0.3.1 (2026-12-17)
 
