@@ -2,7 +2,7 @@
 
 Open-source, Docker-first hosting control panel for **Ubuntu Server (22.04 LTS / 24.04 LTS)**, licensed under **MIT** (`github.com/StakoCP/stako`).
 
-Documentation: [PRD](docs/PRD.md) · [API Reference](docs/API.md) · [Ubuntu Install Guide](docs/INSTALL_UBUNTU.md) ([HTML](docs/INSTALL_UBUNTU.html)) · [Changelog](CHANGELOG.md)
+Documentation: [API Reference](docs/API.md) · [Ubuntu Install Guide](docs/INSTALL_UBUNTU.md) ([HTML](docs/INSTALL_UBUNTU.html)) · [Changelog](CHANGELOG.md)
 
 ---
 
