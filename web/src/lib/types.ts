@@ -537,6 +537,11 @@ export interface BackupConfig {
   keep_weekly: number;
   keep_monthly: number;
   schedule_cron: string;
+  telegram_enabled: boolean;
+  telegram_chat_id: string;
+  telegram_thread_id: string;
+  has_telegram_token: boolean;
+  has_telegram_encrypt_pass: boolean;
 }
 
 export interface Backup {

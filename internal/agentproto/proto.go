@@ -66,6 +66,7 @@ const (
 	CmdBackupRestore         = "backup.restore"
 	CmdBackupPrune           = "backup.prune"
 	CmdBackupExport          = "backup.export"
+	CmdBackupTelegram        = "backup.telegram"
 	CmdFileList              = "file.list"
 	CmdFileRead              = "file.read"
 	CmdFileWrite             = "file.write"

@@ -1825,23 +1825,32 @@ func TestBackupRemoteConfigAndPrune(t *testing.T) {
 	csrf := loginResp.CSRFToken
 
 	rec = doReq(t, h, "PUT", "/api/v1/backups/config", map[string]any{
-		"target":        "r2",
-		"endpoint":      "https://acct123.r2.cloudflarestorage.com",
-		"bucket":        "stako-backups",
-		"access_key":    "AKIAEXAMPLE",
-		"secret_key":    "super-secret-r2-key",
-		"keep_daily":    14,
-		"keep_weekly":   4,
-		"keep_monthly":  12,
-		"schedule_cron": "0 3 * * *",
+		"target":                "r2",
+		"endpoint":              "https://acct123.r2.cloudflarestorage.com",
+		"bucket":                "stako-backups",
+		"access_key":            "AKIAEXAMPLE",
+		"secret_key":            "super-secret-r2-key",
+		"keep_daily":            14,
+		"keep_weekly":           4,
+		"keep_monthly":          12,
+		"schedule_cron":         "0 3 * * *",
+		"telegram_enabled":      true,
+		"telegram_bot_token":    "123456:ABC-DEF-test-token",
+		"telegram_chat_id":      "-1001234567890",
+		"telegram_encrypt_pass": "tg-archive-secret",
 	}, cookies, csrf)
 	if rec.Code != 200 {
 		t.Fatalf("put backup config = %d: %s", rec.Code, rec.Body.String())
 	}
 
 	rec = doReq(t, h, "GET", "/api/v1/backups/config", nil, cookies, "")
-	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"has_secret":true`)) || bytes.Contains(rec.Body.Bytes(), []byte("super-secret-r2-key")) {
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"has_secret":true`)) || !bytes.Contains(rec.Body.Bytes(), []byte(`"has_telegram_token":true`)) || bytes.Contains(rec.Body.Bytes(), []byte("super-secret-r2-key")) || bytes.Contains(rec.Body.Bytes(), []byte("ABC-DEF-test-token")) {
 		t.Fatalf("get backup config = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doReq(t, h, "POST", "/api/v1/backups/telegram/test", map[string]any{}, cookies, csrf)
+	if rec.Code != 200 {
+		t.Fatalf("test telegram backup = %d: %s", rec.Code, rec.Body.String())
 	}
 
 	rec = doReq(t, h, "POST", "/api/v1/backups", map[string]any{
@@ -1849,6 +1858,18 @@ func TestBackupRemoteConfigAndPrune(t *testing.T) {
 	}, cookies, csrf)
 	if rec.Code != 201 {
 		t.Fatalf("create r2 backup = %d: %s", rec.Code, rec.Body.String())
+	}
+	var bkCreated struct {
+		Backup struct {
+			ID string `json:"id"`
+		} `json:"backup"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &bkCreated)
+	if bkCreated.Backup.ID != "" {
+		rec = doReq(t, h, "POST", "/api/v1/backups/"+bkCreated.Backup.ID+"/telegram", nil, cookies, csrf)
+		if rec.Code != 202 {
+			t.Fatalf("send backup to telegram = %d: %s", rec.Code, rec.Body.String())
+		}
 	}
 
 	rec = doReq(t, h, "POST", "/api/v1/backups/prune", nil, cookies, csrf)

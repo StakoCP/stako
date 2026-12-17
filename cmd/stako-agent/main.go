@@ -1843,6 +1843,9 @@ logfile /var/log/redis/redis-server-%s.log
 		resp.Data = map[string]any{"archive_b64": base64.StdEncoding.EncodeToString(gzBuf.Bytes())}
 		return resp
 
+	case agentproto.CmdBackupTelegram:
+		return runBackupTelegram(resp, dryRun, logger, req.Args)
+
 	case agentproto.CmdFileList:
 		p, _ := req.Args["path"].(string)
 		if dryRun {

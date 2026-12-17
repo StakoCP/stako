@@ -61,6 +61,15 @@
   let cfgKeepWeekly = $state(4);
   let cfgKeepMonthly = $state(6);
   let cfgScheduleCron = $state('0 2 * * *');
+  let cfgTelegramEnabled = $state(false);
+  let cfgTelegramBotToken = $state('');
+  let cfgHasTelegramToken = $state(false);
+  let cfgTelegramChatID = $state('');
+  let cfgTelegramThreadID = $state('');
+  let cfgTelegramEncryptPass = $state('');
+  let cfgHasTelegramEncryptPass = $state(false);
+  let telegramTesting = $state(false);
+  let sendingTelegramId = $state<string | null>(null);
 
   let isObjectStorage = $derived(cfgTarget === 's3' || cfgTarget === 'r2' || cfgTarget === 'b2');
 
@@ -145,6 +154,13 @@
       cfgKeepWeekly = cfg.keep_weekly || 4;
       cfgKeepMonthly = cfg.keep_monthly || 6;
       cfgScheduleCron = cfg.schedule_cron || '0 2 * * *';
+      cfgTelegramEnabled = Boolean(cfg.telegram_enabled);
+      cfgTelegramBotToken = '';
+      cfgHasTelegramToken = Boolean(cfg.has_telegram_token);
+      cfgTelegramChatID = cfg.telegram_chat_id || '';
+      cfgTelegramThreadID = cfg.telegram_thread_id || '';
+      cfgTelegramEncryptPass = '';
+      cfgHasTelegramEncryptPass = Boolean(cfg.has_telegram_encrypt_pass);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail || err.title : i18n.t.common.errorGeneric);
     } finally {
@@ -171,10 +187,23 @@
         keep_weekly: Number(cfgKeepWeekly) || 4,
         keep_monthly: Number(cfgKeepMonthly) || 6,
         schedule_cron: cfgScheduleCron,
+        telegram_enabled: cfgTelegramEnabled,
+        telegram_bot_token: cfgTelegramBotToken,
+        telegram_chat_id: cfgTelegramChatID,
+        telegram_thread_id: cfgTelegramThreadID,
+        telegram_encrypt_pass: cfgTelegramEncryptPass,
       });
       if (cfgSecretKey.trim() !== '') {
         cfgHasSecret = true;
         cfgSecretKey = '';
+      }
+      if (cfgTelegramBotToken.trim() !== '') {
+        cfgHasTelegramToken = true;
+        cfgTelegramBotToken = '';
+      }
+      if (cfgTelegramEncryptPass.trim() !== '') {
+        cfgHasTelegramEncryptPass = true;
+        cfgTelegramEncryptPass = '';
       }
       toast.success(i18n.t.backups.config_saved);
     } catch (err) {
@@ -193,6 +222,34 @@
       toast.error(err instanceof ApiError ? err.detail || err.title : i18n.t.common.errorGeneric);
     } finally {
       pruning = false;
+    }
+  }
+
+  async function testTelegramBackup() {
+    telegramTesting = true;
+    try {
+      const res = await api.post<{ job_id: string | null }>('/backups/telegram/test', {
+        telegram_bot_token: cfgTelegramBotToken,
+        telegram_chat_id: cfgTelegramChatID,
+        telegram_thread_id: cfgTelegramThreadID,
+      });
+      notifyJob(i18n.t.backups.telegram_test_sent, res.job_id);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail || err.title : i18n.t.common.errorGeneric);
+    } finally {
+      telegramTesting = false;
+    }
+  }
+
+  async function sendBackupToTelegram(b: Backup) {
+    sendingTelegramId = b.id;
+    try {
+      const res = await api.post<{ job_id: string | null }>(`/backups/${b.id}/telegram`);
+      notifyJob(i18n.t.backups.telegram_send_started, res.job_id);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail || err.title : i18n.t.common.errorGeneric);
+    } finally {
+      sendingTelegramId = null;
     }
   }
 
@@ -326,6 +383,18 @@
             {#if canWrite}
               <td>
                 <div class="table-actions">
+                  {#if isAdmin}
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-icon"
+                      title={i18n.t.backups.telegram_send}
+                      aria-label={i18n.t.backups.telegram_send}
+                      onclick={() => sendBackupToTelegram(b)}
+                      disabled={b.status !== 'completed' || sendingTelegramId === b.id}
+                    >
+                      <ActionIcon name="upload" />
+                    </button>
+                  {/if}
                   <button
                     type="button"
                     class="btn btn-sm btn-icon"
@@ -531,9 +600,77 @@
           </div>
         </div>
 
-        <button type="submit" class="btn btn-primary" disabled={configSaving}>
-          {configSaving ? i18n.t.common.saving : i18n.t.backups.save_config}
-        </button>
+        <div class="form-section-divider">
+          <h3 class="section-subtitle">{i18n.t.backups.telegram_section}</h3>
+          <p class="form-hint">{i18n.t.backups.telegram_hint}</p>
+        </div>
+
+        <div class="form-group">
+          <label class="checkbox-label">
+            <input type="checkbox" bind:checked={cfgTelegramEnabled} />
+            <span>{i18n.t.backups.telegram_enabled}</span>
+          </label>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="bk-cfg-tg-token">{i18n.t.backups.telegram_bot_token}</label>
+            <input
+              id="bk-cfg-tg-token"
+              type="password"
+              class="form-control"
+              bind:value={cfgTelegramBotToken}
+              placeholder={cfgHasTelegramToken ? '•••••••• (set)' : '123456:ABC-DEF...'}
+            />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="bk-cfg-tg-chat">{i18n.t.backups.telegram_chat_id}</label>
+            <input
+              id="bk-cfg-tg-chat"
+              type="text"
+              class="form-control"
+              bind:value={cfgTelegramChatID}
+              placeholder="-1001234567890"
+            />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="bk-cfg-tg-thread">{i18n.t.backups.telegram_thread_id}</label>
+            <input
+              id="bk-cfg-tg-thread"
+              type="text"
+              class="form-control"
+              bind:value={cfgTelegramThreadID}
+              placeholder="42"
+            />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="bk-cfg-tg-pass">{i18n.t.backups.telegram_encrypt_pass}</label>
+            <input
+              id="bk-cfg-tg-pass"
+              type="password"
+              class="form-control"
+              bind:value={cfgTelegramEncryptPass}
+              placeholder={cfgHasTelegramEncryptPass ? '•••••••• (set)' : 'Optional AES-256 passphrase'}
+            />
+          </div>
+        </div>
+
+        <div class="btn-group">
+          <button type="submit" class="btn btn-primary" disabled={configSaving}>
+            {configSaving ? i18n.t.common.saving : i18n.t.backups.save_config}
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            onclick={testTelegramBackup}
+            disabled={telegramTesting || (!cfgTelegramBotToken && !cfgHasTelegramToken) || !cfgTelegramChatID}
+          >
+            {telegramTesting ? i18n.t.common.loading : i18n.t.backups.telegram_test}
+          </button>
+        </div>
       </form>
     {/if}
   </div>

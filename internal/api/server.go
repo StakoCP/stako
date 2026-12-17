@@ -262,8 +262,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/backups", s.requireAuth(s.handleCreateBackup))
 	mux.HandleFunc("GET /api/v1/backups/config", s.requireAuth(s.handleGetBackupConfig))
 	mux.HandleFunc("PUT /api/v1/backups/config", s.requireAuth(s.handleSetBackupConfig))
+	mux.HandleFunc("POST /api/v1/backups/telegram/test", s.requireAuth(s.handleTestBackupTelegram))
 	mux.HandleFunc("POST /api/v1/backups/prune", s.requireAuth(s.handlePruneBackups))
 	mux.HandleFunc("POST /api/v1/backups/{id}/restore", s.requireAuth(s.handleRestoreBackup))
+	mux.HandleFunc("POST /api/v1/backups/{id}/telegram", s.requireAuth(s.handleSendBackupTelegram))
 	mux.HandleFunc("DELETE /api/v1/backups/{id}", s.requireAuth(s.handleDeleteBackup))
 
 	// Webhooks (7.17)

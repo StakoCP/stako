@@ -33,6 +33,7 @@ func commandTimeout(cmd string) time.Duration {
 		agentproto.CmdBackupRestore,
 		agentproto.CmdBackupPrune,
 		agentproto.CmdBackupExport,
+		agentproto.CmdBackupTelegram,
 		agentproto.CmdUpdatesApply,
 		agentproto.CmdGitDeploy,
 		agentproto.CmdGitPreviewDeploy,

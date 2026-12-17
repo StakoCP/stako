@@ -307,6 +307,8 @@ func buildOpenAPISpec() map[string]any {
 		// Backups, Webhooks, DNS, Cron, Files
 		"/backups":                map[string]any{"get": op("Backups", "List backups"), "post": op("Backups", "Create backup", oaSpecOpts{Status: "201", Req: map[string]any{"kind": "user_data", "target": "mad"}})},
 		"/backups/{id}/restore":   map[string]any{"post": op("Backups", "Restore backup", oaSpecOpts{Status: "202"})},
+		"/backups/{id}/telegram":  map[string]any{"post": op("Backups", "Send backup archive to configured Telegram chat (auto-splits >45MB)", oaSpecOpts{Status: "202", Resp: map[string]any{"job_id": "j_tg_1"}})},
+		"/backups/telegram/test":  map[string]any{"post": op("Backups", "Test Telegram Bot Token and Chat ID delivery", oaSpecOpts{Resp: map[string]any{"ok": true}})},
 		"/backups/{id}/download":  map[string]any{"get": op("Backups", "Download backup manifest")},
 		"/backups/{id}":           map[string]any{"delete": op("Backups", "Delete backup", oaSpecOpts{Status: "204"})},
 		"/webhooks":               map[string]any{"get": op("Webhooks", "List webhooks"), "post": op("Webhooks", "Create webhook", oaSpecOpts{Status: "201", Req: map[string]any{"url": "https://hooks.example.com/stako", "events": []string{"domain.created", "backup.created"}}})},

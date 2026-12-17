@@ -812,6 +812,21 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 	}); err == nil {
 		jobID = &j.ID
 	}
+	if cfg := s.loadBackupConfig(r.Context()); cfg.TelegramEnabled && cfg.TelegramBotTokenEnc != "" && cfg.TelegramChatID != "" {
+		botToken, err := s.enc.Decrypt(cfg.TelegramBotTokenEnc)
+		var encryptPass string
+		if cfg.TelegramEncryptPassEnc != "" {
+			encryptPass, _ = s.enc.Decrypt(cfg.TelegramEncryptPassEnc)
+		}
+		if err == nil && botToken != "" {
+			_, _ = s.jobs.Enqueue(r.Context(), "backup.telegram", ac.User.ID, map[string]any{
+				"id": bk.ID, "kind": bk.Kind, "target": bk.Target, "username": username,
+				"repo_url": repoURL, "repo_env": repoEnv,
+				"bot_token": botToken, "chat_id": cfg.TelegramChatID, "thread_id": cfg.TelegramThreadID,
+				"encrypt_passphrase": encryptPass,
+			})
+		}
+	}
 	s.dispatchWebhookEvent("backup.created", map[string]any{"id": bk.ID, "kind": bk.Kind, "target": bk.Target})
 	s.audit(r, ac.User, "backup.create", "backup", bk.ID, "success", map[string]any{"kind": bk.Kind, "target": bk.Target})
 	WriteJSON(w, http.StatusCreated, map[string]any{"backup": bk, "job_id": jobID})
@@ -843,20 +858,25 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 }
 
 type backupConfig struct {
-	Target       string `json:"target"`
-	Endpoint     string `json:"endpoint,omitempty"`
-	Bucket       string `json:"bucket,omitempty"`
-	Region       string `json:"region,omitempty"`
-	AccessKey    string `json:"access_key,omitempty"`
-	SecretKeyEnc string `json:"secret_key_enc,omitempty"`
-	SFTPHost     string `json:"sftp_host,omitempty"`
-	SFTPPort     int    `json:"sftp_port,omitempty"`
-	SFTPUser     string `json:"sftp_user,omitempty"`
-	SFTPPath     string `json:"sftp_path,omitempty"`
-	KeepDaily    int    `json:"keep_daily"`
-	KeepWeekly   int    `json:"keep_weekly"`
-	KeepMonthly  int    `json:"keep_monthly"`
-	ScheduleCron string `json:"schedule_cron"`
+	Target                 string `json:"target"`
+	Endpoint               string `json:"endpoint,omitempty"`
+	Bucket                 string `json:"bucket,omitempty"`
+	Region                 string `json:"region,omitempty"`
+	AccessKey              string `json:"access_key,omitempty"`
+	SecretKeyEnc           string `json:"secret_key_enc,omitempty"`
+	SFTPHost               string `json:"sftp_host,omitempty"`
+	SFTPPort               int    `json:"sftp_port,omitempty"`
+	SFTPUser               string `json:"sftp_user,omitempty"`
+	SFTPPath               string `json:"sftp_path,omitempty"`
+	KeepDaily              int    `json:"keep_daily"`
+	KeepWeekly             int    `json:"keep_weekly"`
+	KeepMonthly            int    `json:"keep_monthly"`
+	ScheduleCron           string `json:"schedule_cron"`
+	TelegramEnabled        bool   `json:"telegram_enabled,omitempty"`
+	TelegramBotTokenEnc    string `json:"telegram_bot_token_enc,omitempty"`
+	TelegramChatID         string `json:"telegram_chat_id,omitempty"`
+	TelegramThreadID       string `json:"telegram_thread_id,omitempty"`
+	TelegramEncryptPassEnc string `json:"telegram_encrypt_pass_enc,omitempty"`
 }
 
 func (s *Server) loadBackupConfig(ctx context.Context) backupConfig {
@@ -939,20 +959,25 @@ func (s *Server) handleGetBackupConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.loadBackupConfig(r.Context())
 	WriteJSON(w, http.StatusOK, map[string]any{
-		"target":        cfg.Target,
-		"endpoint":      cfg.Endpoint,
-		"bucket":        cfg.Bucket,
-		"region":        cfg.Region,
-		"access_key":    cfg.AccessKey,
-		"has_secret":    cfg.SecretKeyEnc != "",
-		"sftp_host":     cfg.SFTPHost,
-		"sftp_port":     cfg.SFTPPort,
-		"sftp_user":     cfg.SFTPUser,
-		"sftp_path":     cfg.SFTPPath,
-		"keep_daily":    cfg.KeepDaily,
-		"keep_weekly":   cfg.KeepWeekly,
-		"keep_monthly":  cfg.KeepMonthly,
-		"schedule_cron": cfg.ScheduleCron,
+		"target":                    cfg.Target,
+		"endpoint":                  cfg.Endpoint,
+		"bucket":                    cfg.Bucket,
+		"region":                    cfg.Region,
+		"access_key":                cfg.AccessKey,
+		"has_secret":                cfg.SecretKeyEnc != "",
+		"sftp_host":                 cfg.SFTPHost,
+		"sftp_port":                 cfg.SFTPPort,
+		"sftp_user":                 cfg.SFTPUser,
+		"sftp_path":                 cfg.SFTPPath,
+		"keep_daily":                cfg.KeepDaily,
+		"keep_weekly":               cfg.KeepWeekly,
+		"keep_monthly":              cfg.KeepMonthly,
+		"schedule_cron":             cfg.ScheduleCron,
+		"telegram_enabled":          cfg.TelegramEnabled,
+		"telegram_chat_id":          cfg.TelegramChatID,
+		"telegram_thread_id":        cfg.TelegramThreadID,
+		"has_telegram_token":        cfg.TelegramBotTokenEnc != "",
+		"has_telegram_encrypt_pass": cfg.TelegramEncryptPassEnc != "",
 	})
 }
 
@@ -973,10 +998,15 @@ func (s *Server) handleSetBackupConfig(w http.ResponseWriter, r *http.Request) {
 		SFTPPort     int    `json:"sftp_port"`
 		SFTPUser     string `json:"sftp_user"`
 		SFTPPath     string `json:"sftp_path"`
-		KeepDaily    int    `json:"keep_daily"`
-		KeepWeekly   int    `json:"keep_weekly"`
-		KeepMonthly  int    `json:"keep_monthly"`
-		ScheduleCron string `json:"schedule_cron"`
+		KeepDaily           int    `json:"keep_daily"`
+		KeepWeekly          int    `json:"keep_weekly"`
+		KeepMonthly         int    `json:"keep_monthly"`
+		ScheduleCron        string `json:"schedule_cron"`
+		TelegramEnabled     bool   `json:"telegram_enabled"`
+		TelegramBotToken    string `json:"telegram_bot_token"`
+		TelegramChatID      string `json:"telegram_chat_id"`
+		TelegramThreadID    string `json:"telegram_thread_id"`
+		TelegramEncryptPass string `json:"telegram_encrypt_pass"`
 	}
 	if err := DecodeJSON(r, &req); err != nil {
 		WriteProblem(w, http.StatusBadRequest, "validation", "Invalid request", err.Error())
@@ -999,6 +1029,24 @@ func (s *Server) handleSetBackupConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		secretEnc = enc
 	}
+	tgTokenEnc := prev.TelegramBotTokenEnc
+	if strings.TrimSpace(req.TelegramBotToken) != "" {
+		enc, err := s.enc.Encrypt(strings.TrimSpace(req.TelegramBotToken))
+		if err != nil {
+			WriteProblem(w, http.StatusInternalServerError, "internal", "Encryption failed", err.Error())
+			return
+		}
+		tgTokenEnc = enc
+	}
+	tgPassEnc := prev.TelegramEncryptPassEnc
+	if strings.TrimSpace(req.TelegramEncryptPass) != "" {
+		enc, err := s.enc.Encrypt(strings.TrimSpace(req.TelegramEncryptPass))
+		if err != nil {
+			WriteProblem(w, http.StatusInternalServerError, "internal", "Encryption failed", err.Error())
+			return
+		}
+		tgPassEnc = enc
+	}
 	if req.KeepDaily <= 0 {
 		req.KeepDaily = 7
 	}
@@ -1015,20 +1063,25 @@ func (s *Server) handleSetBackupConfig(w http.ResponseWriter, r *http.Request) {
 		req.ScheduleCron = "0 2 * * *"
 	}
 	cfg := backupConfig{
-		Target:       req.Target,
-		Endpoint:     strings.TrimSpace(req.Endpoint),
-		Bucket:       strings.TrimSpace(req.Bucket),
-		Region:       strings.TrimSpace(req.Region),
-		AccessKey:    strings.TrimSpace(req.AccessKey),
-		SecretKeyEnc: secretEnc,
-		SFTPHost:     strings.TrimSpace(req.SFTPHost),
-		SFTPPort:     req.SFTPPort,
-		SFTPUser:     strings.TrimSpace(req.SFTPUser),
-		SFTPPath:     strings.TrimSpace(req.SFTPPath),
-		KeepDaily:    req.KeepDaily,
-		KeepWeekly:   req.KeepWeekly,
-		KeepMonthly:  req.KeepMonthly,
-		ScheduleCron: strings.TrimSpace(req.ScheduleCron),
+		Target:                 req.Target,
+		Endpoint:               strings.TrimSpace(req.Endpoint),
+		Bucket:                 strings.TrimSpace(req.Bucket),
+		Region:                 strings.TrimSpace(req.Region),
+		AccessKey:              strings.TrimSpace(req.AccessKey),
+		SecretKeyEnc:           secretEnc,
+		SFTPHost:               strings.TrimSpace(req.SFTPHost),
+		SFTPPort:               req.SFTPPort,
+		SFTPUser:               strings.TrimSpace(req.SFTPUser),
+		SFTPPath:               strings.TrimSpace(req.SFTPPath),
+		KeepDaily:              req.KeepDaily,
+		KeepWeekly:             req.KeepWeekly,
+		KeepMonthly:            req.KeepMonthly,
+		ScheduleCron:           strings.TrimSpace(req.ScheduleCron),
+		TelegramEnabled:        req.TelegramEnabled,
+		TelegramBotTokenEnc:    tgTokenEnc,
+		TelegramChatID:         strings.TrimSpace(req.TelegramChatID),
+		TelegramThreadID:       strings.TrimSpace(req.TelegramThreadID),
+		TelegramEncryptPassEnc: tgPassEnc,
 	}
 	raw, _ := json.Marshal(cfg)
 	if err := s.store.SetSetting(r.Context(), "backup_config", string(raw)); err != nil {
@@ -1080,6 +1133,96 @@ func (s *Server) handleDeleteBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, ac.User, "backup.delete", "backup", bk.ID, "success", nil)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleTestBackupTelegram(w http.ResponseWriter, r *http.Request) {
+	ac := GetAuth(r)
+	if ac.User.Role != "admin" {
+		WriteProblem(w, http.StatusForbidden, "forbidden", "Admin only", "")
+		return
+	}
+	var req struct {
+		BotToken string `json:"telegram_bot_token"`
+		ChatID   string `json:"telegram_chat_id"`
+		ThreadID string `json:"telegram_thread_id"`
+	}
+	_ = DecodeJSON(r, &req)
+
+	cfg := s.loadBackupConfig(r.Context())
+	token := strings.TrimSpace(req.BotToken)
+	if token == "" && cfg.TelegramBotTokenEnc != "" {
+		token, _ = s.enc.Decrypt(cfg.TelegramBotTokenEnc)
+	}
+	chatID := strings.TrimSpace(req.ChatID)
+	if chatID == "" {
+		chatID = cfg.TelegramChatID
+	}
+	threadID := strings.TrimSpace(req.ThreadID)
+	if threadID == "" {
+		threadID = cfg.TelegramThreadID
+	}
+	if token == "" || chatID == "" {
+		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Telegram Bot Token and Chat ID are required", "")
+		return
+	}
+	resp, err := s.agent.Call(r.Context(), agentproto.CmdBackupTelegram, map[string]any{
+		"test_only": true,
+		"bot_token": token,
+		"chat_id":   chatID,
+		"thread_id": threadID,
+	})
+	if err != nil {
+		WriteProblem(w, http.StatusBadGateway, "agent_error", "Agent call failed", err.Error())
+		return
+	}
+	if !resp.OK {
+		WriteProblem(w, http.StatusBadRequest, "telegram_error", "Telegram test failed", resp.Error)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "output": resp.Output})
+}
+
+func (s *Server) handleSendBackupTelegram(w http.ResponseWriter, r *http.Request) {
+	ac := GetAuth(r)
+	if ac.User.Role != "admin" {
+		WriteProblem(w, http.StatusForbidden, "forbidden", "Admin only", "")
+		return
+	}
+	bk, err := s.store.GetBackup(r.Context(), r.PathValue("id"))
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	cfg := s.loadBackupConfig(r.Context())
+	if cfg.TelegramBotTokenEnc == "" || cfg.TelegramChatID == "" {
+		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Configure Telegram Bot Token and Chat ID in Backup Settings first", "")
+		return
+	}
+	token, err := s.enc.Decrypt(cfg.TelegramBotTokenEnc)
+	if err != nil || token == "" {
+		WriteProblem(w, http.StatusInternalServerError, "internal", "Failed to decrypt Telegram Bot Token", "")
+		return
+	}
+	encPass := ""
+	if cfg.TelegramEncryptPassEnc != "" {
+		encPass, _ = s.enc.Decrypt(cfg.TelegramEncryptPassEnc)
+	}
+	repoURL, repoEnv := s.buildResticArgs(r.Context(), bk.Target)
+	var jobID *string
+	if j, err := s.jobs.Enqueue(r.Context(), "backup.telegram", ac.User.ID, map[string]any{
+		"id":               bk.ID,
+		"kind":             bk.Kind,
+		"bot_token":        token,
+		"chat_id":          cfg.TelegramChatID,
+		"thread_id":        cfg.TelegramThreadID,
+		"encrypt_password": encPass,
+		"repo_url":         repoURL,
+		"repo_env":         repoEnv,
+	}); err == nil {
+		jobID = &j.ID
+	}
+	s.audit(r, ac.User, "backup.telegram", "backup", bk.ID, "success", map[string]any{"chat_id": cfg.TelegramChatID})
+	WriteJSON(w, http.StatusAccepted, map[string]any{"job_id": jobID})
 }
 
 // --- Webhooks (7.17, SSRF-protected per SEC-A14) ---
