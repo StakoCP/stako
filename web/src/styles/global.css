@@ -1627,3 +1627,15 @@ progress.score-progress.score-low::-moz-progress-bar {
 .rebuild-dismiss-btn:hover {
   opacity: 1;
 }
+
+.panel-update-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  background: var(--warning-soft, rgba(245, 158, 11, 0.16));
+  border-bottom: 1px solid var(--warning, #f59e0b);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}

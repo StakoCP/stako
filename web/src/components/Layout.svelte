@@ -3,10 +3,11 @@
   import { api, ApiError } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
   import { fmt, i18n } from '../lib/i18n.svelte';
+  import { panelStatus } from '../lib/panelStatus.svelte';
   import { router } from '../lib/router.svelte';
   import { themeStore } from '../lib/theme.svelte';
   import { toast } from '../lib/toast.svelte';
-  import type { PluginPageNav, SystemCapabilities, UserRole } from '../lib/types';
+  import type { Job, PluginPageNav, SystemCapabilities, UserRole } from '../lib/types';
 
   interface Props {
     children: Snippet;
@@ -31,6 +32,19 @@
       pluginPages = res.items ?? [];
     } catch {
       pluginPages = [];
+    }
+    if (auth.user.role === 'admin') {
+      try {
+        const jobsRes = await api.get<{ items: Job[] }>('/jobs?limit=10');
+        const activeUpd = (jobsRes.items ?? []).find(
+          (j) => j.type === 'panel.update' && (j.status === 'queued' || j.status === 'running')
+        );
+        if (activeUpd) {
+          panelStatus.startUpdateMonitor(activeUpd.id);
+        }
+      } catch {
+        // api.ts automatically reports offline state if server is unreachable
+      }
     }
   });
 
@@ -384,6 +398,20 @@
   </aside>
 
   <div class="main-area">
+    {#if panelStatus.isDisrupted}
+      <div class="panel-update-banner" role="status" aria-live="polite">
+        <span class="rebuild-spinner"></span>
+        <span>
+          {fmt(
+            panelStatus.current === 'updating'
+              ? i18n.t.panelStatus.updatingBanner
+              : i18n.t.panelStatus.reconnectingBanner,
+            { attempts: panelStatus.attempts }
+          )}
+        </span>
+      </div>
+    {/if}
+
     {#if auth.impersonator && auth.user}
       <div class="impersonation-banner" role="status">
         <span>

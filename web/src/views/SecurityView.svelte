@@ -4,6 +4,7 @@
   import { api, ApiError } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
   import { fmt, i18n } from '../lib/i18n.svelte';
+  import { panelStatus } from '../lib/panelStatus.svelte';
   import { toast } from '../lib/toast.svelte';
   import type {
     LockdownStatus,
@@ -243,6 +244,7 @@
       const res = await api.post<{ job_id: string }>('/system/update', {
         version: 'latest',
       });
+      panelStatus.startUpdateMonitor(res.job_id);
       notifyJob(i18n.t.security.panelUpdateStarted, res.job_id);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail || err.title : i18n.t.common.errorGeneric);

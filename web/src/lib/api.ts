@@ -1,5 +1,6 @@
 import type { ProblemDetails, ValidationFieldError } from './types';
 import { router } from './router.svelte';
+import { panelStatus } from './panelStatus.svelte';
 
 const API_BASE = '/api/v1';
 
@@ -86,12 +87,26 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     headers['X-CSRF-Token'] = csrfToken;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    credentials: 'same-origin',
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      credentials: 'same-origin',
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch (err) {
+    if (!opts.skipAuthRedirect) {
+      panelStatus.reportOffline();
+    }
+    throw err;
+  }
+
+  if (res.status === 502 || res.status === 503 || res.status === 504) {
+    if (!opts.skipAuthRedirect) {
+      panelStatus.reportOffline();
+    }
+  }
 
   if (res.ok) {
     if (res.status === 204) {

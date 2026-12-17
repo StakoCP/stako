@@ -89,6 +89,10 @@ const dict = {
       started: 'Berhasil masuk sebagai {username}.',
       exited: 'Kembali ke akun {username}.',
     },
+    panelStatus: {
+      updatingBanner: 'Stako sedang dalam proses update di latar belakang. Beberapa data mungkin tidak tersedia sementara — memeriksa status server secara otomatis ({attempts})...',
+      reconnectingBanner: 'Koneksi ke server Stako terputus (kemungkinan sedang update atau restart). Mencoba menyambung kembali secara otomatis ({attempts})...',
+    },
     roles: {
       admin: 'Admin',
       reseller: 'Reseller',
@@ -1844,6 +1848,10 @@ const dict = {
       loginAs: 'Login as',
       started: 'Now acting as {username}.',
       exited: 'Returned to {username}.',
+    },
+    panelStatus: {
+      updatingBanner: 'Stako is currently updating in the background. Some data may be temporarily unavailable — checking server readiness automatically ({attempts})...',
+      reconnectingBanner: 'Connection to the Stako server was interrupted (likely updating or restarting). Checking automatically for recovery ({attempts})...',
     },
     roles: {
       admin: 'Admin',
