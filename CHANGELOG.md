@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.1 (2026-12-17)
+
+### Fixes
+- **Ubuntu 24.04 LTS Docker CE Installer & System Services:**
+  - Hardened `setup_docker_repo()` and added `install_docker_stack()` in `installer/install.sh` to use `gpg --dearmor --yes`, handle `${UBUNTU_CODENAME:-${VERSION_CODENAME:-noble}}`, clean conflicting `.sources` files, and enable Docker/NodeSource repos even when using `--preset basic --with-docker` / `--with-nodejs`.
+  - Added automatic fallback to Ubuntu's `docker.io` + `docker-compose-v2` if `docker-ce` is unreachable or missing from the apt cache during fresh installs or 1-click System Services installs (`cmd/stako-agent/main.go`).
+
 ## v0.3.0 (2026-12-04)
 
 ### Features
