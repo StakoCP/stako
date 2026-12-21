@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.4.0 (2026-12-17)
+## v0.4.0 (2026-12-22)
 
 ### Features
 - **Global Panel Update & Restart Recovery Banner:**
@@ -26,6 +26,11 @@
   - Enforced Emergency Lockdown Mode (`403`) on non-admin API keys and required interactive step-up sessions for `requireReauth` endpoints.
   - Added API key brute-force rate limiting (`20` invalid attempts / `5m` per IP) and per-IP `/api/` flood protection (`300 req/min`) returning `429 Too Many Requests` with `Retry-After`.
   - Added `Cache-Control: no-store` on `/api/` responses, `X-Frame-Options: DENY`, `X-Permitted-Cross-Domain-Policies: none`, panic recovery middleware, and `MaxHeaderBytes: 1 MiB` on the HTTP server.
+
+### Fixes
+- **PHP Repository Migration (`installer/install.sh`):**
+  - Replaced frozen `ppa:ondrej/php` with the official `https://packages.sury.org/php/` repository (`setup_php_repo`) using `debsuryorg-archive-keyring.deb` and deb822 `/etc/apt/sources.list.d/php.sources` for fresh installs (Ubuntu Jammy, Noble, Resolute).
+  - Added automatic migration via `debsuryorg-repository-php` and `add-apt-repository --remove ppa:ondrej/php` when legacy `ondrej/php` sources are detected.
 
 ## v0.3.1 (2026-12-17)
 
