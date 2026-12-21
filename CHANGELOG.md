@@ -31,6 +31,8 @@
 - **PHP Repository Migration (`installer/install.sh`):**
   - Replaced frozen `ppa:ondrej/php` with the official `https://packages.sury.org/php/` repository (`setup_php_repo`) using `debsuryorg-archive-keyring.deb` and deb822 `/etc/apt/sources.list.d/php.sources` for fresh installs (Ubuntu Jammy, Noble, Resolute).
   - Added automatic migration via `debsuryorg-repository-php` and `add-apt-repository --remove ppa:ondrej/php` when legacy `ondrej/php` sources are detected.
+- **Panel Update Go Environment under Systemd (`installer/install.sh`, `cmd/stako-agent/main.go`):**
+  - Exported `HOME`, `GOPATH`, `GOMODCACHE`, and `GOCACHE` before `go build` in `install.sh` and `CmdPanelUpdate` to fix `module cache not found: neither GOMODCACHE nor GOPATH is set` when updating from `stako-agent` under systemd.
 
 ## v0.3.1 (2026-12-17)
 
