@@ -203,15 +203,45 @@ install_docker_stack() {
   fi
 }
 
+setup_php_repo() {
+  # Migrate legacy frozen ppa:ondrej/php if present
+  if grep -rq "ondrej/php" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null; then
+    log "Migrating deprecated ppa:ondrej/php to packages.sury.org/php..."
+    apt-get update -y >/dev/null 2>&1 || true
+    if DEBIAN_FRONTEND=noninteractive apt-get install -y debsuryorg-repository-php >/dev/null 2>&1; then
+      add-apt-repository -y --remove ppa:ondrej/php >/dev/null 2>&1 || true
+      rm -f /etc/apt/sources.list.d/ondrej-ubuntu-php*.list /etc/apt/sources.list.d/ondrej-ubuntu-php*.sources || true
+    fi
+  fi
+
+  # Fresh installation via packages.sury.org/php
+  if ! grep -rq "packages\.sury\.org/php" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null; then
+    . /etc/os-release
+    local codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-$(lsb_release -sc)}}"
+    local keyring_deb="/tmp/debsuryorg-archive-keyring.deb"
+    if curl -fsSLo "$keyring_deb" https://packages.sury.org/debsuryorg-archive-keyring.deb && dpkg -i "$keyring_deb"; then
+      rm -f "$keyring_deb"
+      cat > /etc/apt/sources.list.d/php.sources <<EOF
+Types: deb
+URIs: https://packages.sury.org/php/
+Suites: ${codename}
+Components: main
+Signed-By: /usr/share/keyrings/debsuryorg-archive-keyring.gpg
+EOF
+    else
+      rm -f "$keyring_deb"
+      curl -fsSL https://packages.sury.org/php/README.txt | bash - || true
+    fi
+  fi
+}
+
 setup_repos() {
-  log "Ensuring official upstream repositories (PHP Ondrej, NodeSource, Docker)..."
+  log "Ensuring official upstream repositories (PHP Sury, NodeSource, Docker)..."
   run_cmd apt-get install -y curl ca-certificates gnupg lsb-release software-properties-common
 
   if [[ "$DRY_RUN" -eq 0 ]]; then
-    # PHP PPA for 8.2 / 8.3
-    if ! grep -rq "ondrej/php" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null; then
-      add-apt-repository -y ppa:ondrej/php || true
-    fi
+    # PHP repository (packages.sury.org/php)
+    setup_php_repo
     # NodeSource 22.x for Standard/Full or --with-nodejs
     if [[ "$PRESET" != "basic" || " $EXTRA_PKGS " == *" nodejs "* ]] && [[ ! -f /etc/apt/sources.list.d/nodesource.list ]]; then
       curl -fsSL https://deb.nodesource.com/setup_22.x | bash - || true
@@ -224,7 +254,7 @@ setup_repos() {
     fi
     apt-get update -y
   else
-    echo "[dry-run] Configure Ondrej PHP PPA, NodeSource 22.x, Docker CE repo, and run apt-get update"
+    echo "[dry-run] Configure Sury PHP repo (packages.sury.org/php), NodeSource 22.x, Docker CE repo, and run apt-get update"
   fi
 }
 
