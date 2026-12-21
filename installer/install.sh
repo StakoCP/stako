@@ -442,6 +442,11 @@ install_stako_binaries() {
 
   git clone --depth 1 "https://github.com/$REPO.git" "$tmp/src"
   (cd "$tmp/src/web" && npm ci && npm run build)
+  export HOME="${HOME:-/root}"
+  export GOPATH="${GOPATH:-$HOME/go}"
+  export GOMODCACHE="${GOMODCACHE:-$GOPATH/pkg/mod}"
+  export GOCACHE="${GOCACHE:-$HOME/.cache/go-build}"
+  mkdir -p "$GOPATH" "$GOMODCACHE" "$GOCACHE"
   (cd "$tmp/src" && go build -o /usr/local/bin/stako-core ./cmd/stako-core)
   (cd "$tmp/src" && go build -o /usr/local/bin/stako-agent ./cmd/stako-agent)
   (cd "$tmp/src" && go build -o /usr/local/bin/stako ./cmd/stako)
