@@ -2215,6 +2215,15 @@ func TestAPIServiceSecurityHardening(t *testing.T) {
 		t.Fatalf("expected X-Frame-Options DENY, got %q", healthRec.Header().Get("X-Frame-Options"))
 	}
 
+	// phpPgAdmin/phpMyAdmin/Webmail allow SAMEORIGIN frames
+	pgReq := httptest.NewRequest("GET", "/phppgadmin/", nil)
+	pgReq.RemoteAddr = "198.51.100.50:1234"
+	pgRec := httptest.NewRecorder()
+	h.ServeHTTP(pgRec, pgReq)
+	if pgRec.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
+		t.Fatalf("expected X-Frame-Options SAMEORIGIN on /phppgadmin/, got %q", pgRec.Header().Get("X-Frame-Options"))
+	}
+
 	// 2. API key brute-force rate limiting (20 invalid keys -> 429 with Retry-After)
 	for i := 0; i < 20; i++ {
 		req := httptest.NewRequest("GET", "/api/v1/domains", nil)
