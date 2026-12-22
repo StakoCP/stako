@@ -6,6 +6,8 @@
 - **File Manager Download & Upload (>750 KB) (`internal/agentclient/client.go`, `cmd/stako-agent/main.go`, `internal/api/handlers_phase5.go`):**
   - Raised the Unix socket `bufio.Scanner` buffer limit from `1 MiB` to `64 MiB` so files up to `32 MB` (Base64-encoded) download and upload without hitting `token too long` / `404 Not Found` / network errors.
   - Added `Content-Length` header on `serveAgentFile` and distinct `502` / `413` / `404` status responses.
+- **phpPgAdmin / phpMyAdmin / Webmail Frame Loading (`internal/api/middleware.go`):**
+  - Switched `X-Frame-Options` from `DENY` to `SAMEORIGIN` for `/phppgadmin`, `/phpmyadmin`, and `/webmail` so frameset-based database and webmail UIs load properly while keeping `DENY` on `/api/` and the panel.
 
 ## v0.4.1 (2026-12-22)
 
