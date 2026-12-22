@@ -125,7 +125,7 @@ func handleConn(conn net.Conn, dryRun bool, allowUID int, logger *slog.Logger) {
 		}
 	}
 	sc := bufio.NewScanner(conn)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	sc.Buffer(make([]byte, 64*1024), 64*1024*1024)
 	if !sc.Scan() {
 		return
 	}

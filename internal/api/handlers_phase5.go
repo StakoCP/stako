@@ -433,8 +433,16 @@ func (s *Server) serveAgentFile(w http.ResponseWriter, r *http.Request, attachme
 		return
 	}
 	resp, err := s.agent.Call(r.Context(), agentproto.CmdFileReadB64, map[string]any{"path": fullPath})
-	if err != nil || !resp.OK {
-		WriteProblem(w, http.StatusNotFound, "not-found", "Cannot read file", "")
+	if err != nil {
+		WriteProblem(w, http.StatusBadGateway, "agent-error", "Cannot read file", err.Error())
+		return
+	}
+	if !resp.OK {
+		if strings.Contains(resp.Error, "exceeds") {
+			WriteProblem(w, http.StatusRequestEntityTooLarge, "too-large", "File too large", resp.Error)
+			return
+		}
+		WriteProblem(w, http.StatusNotFound, "not-found", "Cannot read file", resp.Error)
 		return
 	}
 	b64, _ := resp.Data["b64"].(string)
@@ -453,6 +461,7 @@ func (s *Server) serveAgentFile(w http.ResponseWriter, r *http.Request, attachme
 		disp = "attachment"
 	}
 	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(raw)))
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`%s; filename="%s"`, disp, strings.ReplaceAll(name, `"`, "")))
 	_, _ = w.Write(raw)
 }

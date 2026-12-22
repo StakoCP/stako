@@ -86,7 +86,7 @@ func (c *Client) Call(ctx context.Context, cmd string, args map[string]any) (*ag
 	}
 
 	sc := bufio.NewScanner(conn)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	sc.Buffer(make([]byte, 64*1024), 64*1024*1024)
 	if !sc.Scan() {
 		if err := sc.Err(); err != nil {
 			return nil, err
