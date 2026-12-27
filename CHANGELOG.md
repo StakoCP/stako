@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.2 (2026-12-27)
+
+### Fixes
+- **Firewall Port 25 Egress Block without Postfix (`cmd/stako-agent/main.go`):**
+  - Checked `user.Lookup("postfix")` in `CmdFirewallApply` and omitted `skuid != postfix` from `/etc/nftables.d/stako.nft` when Postfix is not installed, preventing `nft` validation failures (`Error: User does not exist`).
+
 ## v0.5.1 (2026-12-27)
 
 ### Fixes
