@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.1 (2026-12-27)
+
+### Fixes
+- **MariaDB / MySQL Config Validation & Service Restart (`internal/api/handlers_sysconfig.go`, `cmd/stako-agent/main.go`):**
+  - Replaced `mariadbd --validate-config` with `mariadbd --help --verbose` so MariaDB configuration syntax is validated without locking `/var/lib/mysql/aria_log_control` or `ibdata1` on a running instance.
+  - Updated `CmdSysConfigApply` to run `systemctl restart` for `mariadb`, `postgresql`, and `redis-server` (and `reload-or-restart` for other services) so tuning parameters apply reliably.
+
 ## v0.5.0 (2026-12-27)
 
 ### Features
