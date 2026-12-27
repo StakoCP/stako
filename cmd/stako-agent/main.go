@@ -1166,6 +1166,9 @@ func dispatch(req agentproto.Request, dryRun bool, logger *slog.Logger) agentpro
 		if dryRun {
 			return runExec(resp, dryRun, logger, "nft", "-c", "-f", "/etc/nftables.d/stako.nft")
 		}
+		if _, err := user.Lookup("postfix"); err != nil {
+			ruleset = strings.ReplaceAll(ruleset, " skuid != postfix", "")
+		}
 		_ = os.MkdirAll("/etc/nftables.d", 0o750)
 		if err := os.WriteFile("/etc/nftables.d/stako.nft", []byte(ruleset), 0o640); err != nil {
 			resp.Error = err.Error()
