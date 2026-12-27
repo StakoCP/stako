@@ -2,11 +2,12 @@
   import { onMount } from 'svelte';
   import { api, ApiError } from '../lib/api';
   import { formatDateTime } from '../lib/format';
-  import { i18n } from '../lib/i18n.svelte';
+  import { fmt, i18n } from '../lib/i18n.svelte';
   import { toast } from '../lib/toast.svelte';
   import type {
     ServiceConfigDetail,
     ServiceConfigMeta,
+    ServiceConfigPreset,
     ServiceConfigRevision,
   } from '../lib/types';
 
@@ -21,6 +22,7 @@
   let detail = $state<ServiceConfigDetail | null>(null);
   let editorContent = $state('');
   let comment = $state('');
+  let selectedPreset = $state('');
 
   let loadingList = $state(true);
   let loadingDetail = $state(false);
@@ -49,6 +51,7 @@
 
   async function selectService(service: string, preserveBanner = false) {
     selectedService = service;
+    selectedPreset = '';
     if (!preserveBanner) {
       banner = null;
       comment = '';
@@ -122,6 +125,33 @@
   function loadRevision(rev: ServiceConfigRevision) {
     editorContent = rev.content;
     toast.success(i18n.t.sysConfigs.revisionLoaded);
+  }
+
+  function applyPreset(preset: ServiceConfigPreset) {
+    selectedPreset = preset.id;
+    let nextContent = preset.content;
+    // Preserve Stako-managed OpenLiteSpeed vhost block if present
+    if (selectedService === 'openlitespeed') {
+      const beginMarker = '# BEGIN STAKO OLS VHOSTS';
+      const endMarker = '# END STAKO OLS VHOSTS';
+      const startIdx = editorContent.indexOf(beginMarker);
+      const endIdx = editorContent.indexOf(endMarker);
+      if (startIdx >= 0 && endIdx > startIdx) {
+        const block = editorContent.slice(startIdx, endIdx + endMarker.length);
+        nextContent = `${nextContent.trimEnd()}\n\n${block}\n`;
+      }
+    }
+    editorContent = nextContent;
+    comment = `Preset: ${preset.label}`;
+    toast.success(fmt(i18n.t.sysConfigs.presetApplied, { label: preset.label }));
+  }
+
+  function handlePresetSelect(e: Event) {
+    const id = (e.currentTarget as HTMLSelectElement).value;
+    const preset = detail?.presets?.find((p) => p.id === id);
+    if (preset) {
+      applyPreset(preset);
+    }
   }
 </script>
 
@@ -200,6 +230,41 @@
     {#if loadingDetail}
       <p class="empty-state">{i18n.t.common.loading}</p>
     {:else}
+      {#if detail?.presets && detail.presets.length > 0}
+        <div class="form-group">
+          <label class="form-label" for="sysconfig-preset">
+            {i18n.t.sysConfigs.presetsLabel}
+          </label>
+          <div class="btn-group">
+            <select
+              id="sysconfig-preset"
+              class="form-control"
+              value={selectedPreset}
+              onchange={handlePresetSelect}
+              disabled={saving}
+            >
+              <option value="">{i18n.t.sysConfigs.presetSelectPlaceholder}</option>
+              {#each detail.presets as preset (preset.id)}
+                <option value={preset.id}>{preset.label} — {preset.description}</option>
+              {/each}
+            </select>
+            {#each detail.presets as preset (preset.id)}
+              <button
+                type="button"
+                class="btn btn-sm"
+                class:btn-primary={selectedPreset === preset.id}
+                onclick={() => applyPreset(preset)}
+                disabled={saving}
+                title={preset.description}
+              >
+                {preset.label}
+              </button>
+            {/each}
+          </div>
+          <div class="form-hint">{i18n.t.sysConfigs.presetsHint}</div>
+        </div>
+      {/if}
+
       <form onsubmit={handleSave}>
         <div class="form-group">
           <label class="form-label" for="sysconfig-editor">

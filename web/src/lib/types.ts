@@ -754,12 +754,20 @@ export interface ServiceConfigRevision {
   created_at: string;
 }
 
+export interface ServiceConfigPreset {
+  id: string;
+  label: string;
+  description: string;
+  content: string;
+}
+
 export interface ServiceConfigDetail {
   service: string;
   label: string;
   path: string;
   content: string;
   history: ServiceConfigRevision[];
+  presets?: ServiceConfigPreset[];
 }
 
 export interface SystemUpdateInfo {

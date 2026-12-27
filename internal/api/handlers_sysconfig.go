@@ -111,6 +111,7 @@ func (s *Server) handleGetSysConfig(w http.ResponseWriter, r *http.Request) {
 		"path":    spec.Path,
 		"content": content,
 		"history": history,
+		"presets": presetsForService(spec.Service),
 	})
 }
 

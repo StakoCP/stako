@@ -2309,4 +2309,27 @@ func TestOpenLiteSpeedStandaloneDomain(t *testing.T) {
 	if rec.Code != 201 || !bytes.Contains(rec.Body.Bytes(), []byte(`"stack":"openlitespeed"`)) {
 		t.Fatalf("create openlitespeed domain = %d: %s", rec.Code, rec.Body.String())
 	}
+
+	// Verify premade traffic presets for all 7 core services (+ php8.6)
+	for _, svc := range []string{"nginx", "apache2", "openlitespeed", "php", "php8.6", "redis", "mysql", "postgresql"} {
+		pRec := doReq(t, h, "GET", "/api/v1/system/configs/"+svc, nil, cookies, "")
+		if pRec.Code != 200 {
+			t.Fatalf("get sysconfig %s = %d: %s", svc, pRec.Code, pRec.Body.String())
+		}
+		var detail struct {
+			Presets []struct {
+				ID      string `json:"id"`
+				Content string `json:"content"`
+			} `json:"presets"`
+		}
+		if err := json.Unmarshal(pRec.Body.Bytes(), &detail); err != nil {
+			t.Fatalf("unmarshal sysconfig %s: %v", svc, err)
+		}
+		if len(detail.Presets) != 3 {
+			t.Fatalf("expected 3 presets for %s, got %d", svc, len(detail.Presets))
+		}
+		if detail.Presets[0].ID != "low_traffic" || detail.Presets[1].ID != "medium_traffic" || detail.Presets[2].ID != "high_traffic" {
+			t.Fatalf("unexpected preset IDs for %s: %+v", svc, detail.Presets)
+		}
+	}
 }

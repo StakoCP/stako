@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.0 (2026-12-27)
+
+### Features
+- **Premade Traffic Configuration Presets (`internal/api/sysconfig_presets.go`, `SystemConfigsView.svelte`):**
+  - Added Stako-crafted **Low Traffic**, **Medium Traffic**, and **High Traffic** configuration presets for **Nginx**, **Apache2**, **OpenLiteSpeed**, **PHP-FPM (8.4 & 8.6)**, **Redis**, **MariaDB / MySQL**, and **PostgreSQL**.
+  - Selecting a preset in System Configs automatically loads the clean premade configuration into the editor (preserving any `# BEGIN STAKO OLS VHOSTS` block for OpenLiteSpeed) so admins can validate, save, and reload with one click.
+
 ## v0.4.3 (2026-12-27)
 
 ### Features
