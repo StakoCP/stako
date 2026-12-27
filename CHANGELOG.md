@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.3 (2026-12-27)
+
+### Features
+- **Multi-PHP 8.6 FPM Support (`handlers_sysservices.go`, `handlers_sysconfig.go`, `cmd/stako-agent/main.go`, `installer/install.sh`):**
+  - Added `php8.6-fpm` to System Services (`GET /api/v1/system/php-versions`), Config Editor (`/etc/php/8.6/fpm/php.ini` with `php-fpm8.6 -t`), and automatic common PHP extensions (`cli`, `mysql`, `curl`, `mbstring`, `xml`, `zip`) installation on FPM setup.
+  - Added `8.6` to the default `Standard` package, `PackagesView.svelte`, local FPM socket lookup, and `--with-multiphp` / `full` preset in `installer/install.sh`.
+
 ## v0.4.2 (2026-12-22)
 
 ### Fixes
