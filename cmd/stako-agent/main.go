@@ -2395,7 +2395,10 @@ logfile /var/log/redis/redis-server-%s.log
 			}
 		}
 		if reloadSvc != "" {
-			return runExec(resp, false, logger, "systemctl", "reload", reloadSvc)
+			if reloadSvc == "mariadb" || reloadSvc == "postgresql" || reloadSvc == "redis-server" {
+				return runExec(resp, false, logger, "systemctl", "restart", reloadSvc)
+			}
+			return runExec(resp, false, logger, "systemctl", "reload-or-restart", reloadSvc)
 		}
 		resp.OK = true
 		return resp
