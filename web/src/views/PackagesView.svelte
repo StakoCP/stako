@@ -290,7 +290,7 @@
         type="text"
         class="form-control"
         bind:value={fPhpVersions}
-        placeholder="8.2, 8.3"
+        placeholder="8.3, 8.4, 8.5, 8.6"
       />
     </div>
 

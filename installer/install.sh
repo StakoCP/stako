@@ -46,7 +46,7 @@ Usage: $0 [options]
   --with-ftp                     Install ProFTPD
   --with-backup                  Install Restic backup tool
   --with-rclone                  Install optional Rclone for Admin Restic+Rclone backups (default: off)
-  --with-multiphp                Install PHP 8.3 & 8.5 FPM
+  --with-multiphp                Install PHP 8.3, 8.5 & 8.6 FPM
   --with-rabbitmq                Install RabbitMQ Server
   --with-clamav                  Install ClamAV antivirus
   --skip-upgrade                 Skip 'apt-get upgrade'
@@ -302,7 +302,7 @@ install_backend_stack() {
         proftpd-basic) ensure_pkg "proftpd-basic" "1.3" "vsftpd" ;;
         restic) ensure_pkg "restic" "0.14" ;;
         rclone) ensure_pkg "rclone" "1.50" ;;
-        multiphp) ensure_pkg "php8.3-fpm" "8.3"; ensure_pkg "php8.5-fpm" "8.5" ;;
+        multiphp) ensure_pkg "php8.3-fpm" "8.3"; ensure_pkg "php8.5-fpm" "8.5"; ensure_pkg "php8.6-fpm" "8.6" || true ;;
         rabbitmq-server) ensure_pkg "rabbitmq-server" "3.9" ;;
         clamav) ensure_pkg "clamav" "0.103" ;;
       esac
@@ -371,6 +371,7 @@ install_backend_stack() {
   # --- Full Preset ---
   ensure_pkg "php8.3-fpm" "8.3"
   ensure_pkg "php8.5-fpm" "8.5"
+  ensure_pkg "php8.6-fpm" "8.6" || true
   ensure_pkg "rabbitmq-server" "3.9"
   ensure_pkg "clamav" "0.103"
   ensure_pkg "clamav-daemon" "0.103"

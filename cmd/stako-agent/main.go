@@ -2526,6 +2526,10 @@ fi`).Run()
 		if r.OK && pkg == "openlitespeed" && !dryRun {
 			_ = exec.Command("sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get install -y lsphp83").Run()
 		}
+		if r.OK && strings.HasPrefix(pkg, "php") && strings.HasSuffix(pkg, "-fpm") && !dryRun {
+			ver := strings.TrimSuffix(strings.TrimPrefix(pkg, "php"), "-fpm")
+			_ = exec.Command("sh", "-c", fmt.Sprintf("DEBIAN_FRONTEND=noninteractive apt-get install -y php%s-cli php%s-mysql php%s-curl php%s-mbstring php%s-xml php%s-zip >/dev/null 2>&1 || true", ver, ver, ver, ver, ver, ver)).Run()
+		}
 		if !r.OK && pkg == "docker-ce" && !dryRun {
 			// Fallback to Ubuntu's docker.io if docker-ce is unavailable
 			r = runExec(resp, false, logger, "apt-get", "install", "-y", "docker.io")
@@ -3110,7 +3114,7 @@ func ensureProFTPDConfig(logger *slog.Logger) {
 func ensureDBAdminToolsNginx() bool {
 	p := "/etc/nginx/conf.d/stako-dbtools.conf"
 	phpSock := "/run/php/php8.4-fpm.sock"
-	for _, cand := range []string{"/run/php/php8.4-fpm.sock", "/run/php/php8.3-fpm.sock", "/run/php/php8.2-fpm.sock", "/run/php/php8.5-fpm.sock", "/run/php/php-fpm.sock"} {
+	for _, cand := range []string{"/run/php/php8.6-fpm.sock", "/run/php/php8.4-fpm.sock", "/run/php/php8.3-fpm.sock", "/run/php/php8.2-fpm.sock", "/run/php/php8.5-fpm.sock", "/run/php/php-fpm.sock"} {
 		if _, err := os.Stat(cand); err == nil {
 			phpSock = cand
 			break

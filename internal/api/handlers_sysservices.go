@@ -34,6 +34,7 @@ var managedServices = []managedServiceSpec{
 	{ID: "php8.4-fpm", Label: "PHP-FPM 8.4", Category: "web", Unit: "php8.4-fpm", AptPkg: "php8.4-fpm", ConfigService: "php"},
 	{ID: "php8.3-fpm", Label: "PHP-FPM 8.3", Category: "web", Unit: "php8.3-fpm", AptPkg: "php8.3-fpm"},
 	{ID: "php8.5-fpm", Label: "PHP-FPM 8.5", Category: "web", Unit: "php8.5-fpm", AptPkg: "php8.5-fpm"},
+	{ID: "php8.6-fpm", Label: "PHP-FPM 8.6", Category: "web", Unit: "php8.6-fpm", AptPkg: "php8.6-fpm", ConfigService: "php8.6"},
 	{ID: "mariadb", Label: "MariaDB / MySQL", Category: "database", Unit: "mariadb", AptPkg: "mariadb-server", ConfigService: "mysql"},
 	{ID: "postgresql", Label: "PostgreSQL", Category: "database", Unit: "postgresql", AptPkg: "postgresql", ConfigService: "postgresql"},
 	{ID: "redis", Label: "Redis Server", Category: "database", Unit: "redis-server", AptPkg: "redis-server", ConfigService: "redis"},

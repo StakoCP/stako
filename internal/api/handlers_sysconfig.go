@@ -25,6 +25,7 @@ var managedServiceConfigs = []serviceConfigSpec{
 	{Service: "mysql", Label: "MariaDB / MySQL", Path: "/etc/mysql/mariadb.conf.d/50-server.cnf", TestCmd: "mariadbd --validate-config", ReloadSvc: "mariadb", Sample: "[mysqld]\nbind-address = 127.0.0.1\nmax_connections = 150\n"},
 	{Service: "postgresql", Label: "PostgreSQL", Path: "/etc/postgresql/16/main/postgresql.conf", TestCmd: "", ReloadSvc: "postgresql", Sample: "listen_addresses = 'localhost'\nmax_connections = 100\nshared_buffers = 256MB\n"},
 	{Service: "php", Label: "PHP-FPM 8.4", Path: "/etc/php/8.4/fpm/php.ini", TestCmd: "php-fpm8.4 -t", ReloadSvc: "php8.4-fpm", Sample: "[PHP]\nmemory_limit = 256M\nupload_max_filesize = 64M\npost_max_size = 64M\n"},
+	{Service: "php8.6", Label: "PHP-FPM 8.6", Path: "/etc/php/8.6/fpm/php.ini", TestCmd: "php-fpm8.6 -t", ReloadSvc: "php8.6-fpm", Sample: "[PHP]\nmemory_limit = 256M\nupload_max_filesize = 64M\npost_max_size = 64M\n"},
 	{Service: "powerdns", Label: "PowerDNS", Path: "/etc/powerdns/pdns.conf", TestCmd: "", ReloadSvc: "pdns", Sample: "launch=gsqlite3\ngsqlite3-database=/var/lib/powerdns/pdns.sqlite3\n"},
 	{Service: "bind9", Label: "BIND9", Path: "/etc/bind/named.conf.options", TestCmd: "named-checkconf", ReloadSvc: "bind9", Sample: "options {\n  directory \"/var/cache/bind\";\n  recursion no;\n};\n"},
 	{Service: "redis", Label: "Redis", Path: "/etc/redis/redis.conf", TestCmd: "", ReloadSvc: "redis-server", Sample: "bind 127.0.0.1 ::1\nprotected-mode yes\nmaxmemory 256mb\n"},

@@ -215,7 +215,7 @@ func (s *Store) seedDefaultPackages() error {
 		{
 			ID: "p_standard", Name: "Standard", DiskMB: 51200, BandwidthMB: -1,
 			Domains: 25, Databases: 25, MailAccounts: 50, FTPAccounts: 10, Containers: 10,
-			CPUPercent: 200, MemoryMB: 4096, ShellAccess: true, PHPVersions: []string{"8.3", "8.4", "8.5"},
+			CPUPercent: 200, MemoryMB: 4096, ShellAccess: true, PHPVersions: []string{"8.3", "8.4", "8.5", "8.6"},
 			CreatedAt: now, UpdatedAt: now,
 		},
 	}
