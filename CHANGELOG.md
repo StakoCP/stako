@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.0 (2026-12-28)
+
+### Features
+- **1-Click Google Drive OAuth2 Connection (`internal/api/handlers_backup_cloud.go`, `internal/api/server.go`, `web/src/views/BackupsView.svelte`):**
+  - Added `POST /api/v1/backups/gdrive/oauth/start` and `GET /api/v1/backups/gdrive/oauth/callback` so users can connect Google Drive via a popup OAuth2 login without manually obtaining a `refresh_token`.
+  - Displayed the panel's Authorized Redirect URI with a one-click Copy button, live connection status badge, and collapsible manual Refresh Token fallback.
+
 ## v0.6.2 (2026-12-28)
 
 ### Fixes
