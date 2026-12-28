@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.1 (2026-12-28)
+
+### Fixes
+- **Google Drive OAuth2 Popup Status Sync (`internal/api/handlers_backup_cloud.go`, `web/src/views/BackupsView.svelte`):**
+  - Added `BroadcastChannel('stako-gdrive-oauth')` alongside `window.opener.postMessage` and automatic popup close on success so OAuth2 completion updates the UI even when Google's `Cross-Origin-Opener-Policy` severs `window.opener`.
+  - Reloaded Google Drive config automatically when the OAuth popup closes.
+
 ## v0.7.0 (2026-12-28)
 
 ### Features
