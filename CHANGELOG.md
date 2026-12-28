@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.6.1 (2026-12-28)
+
+### Fixes
+- **Automatic Scheduled Backups & Google Drive Auto-Upload (`internal/api/backup_scheduler.go`, `internal/api/server.go`, `internal/api/handlers_phase4.go`):**
+  - Added `startBackupSchedulerLoop` to evaluate `schedule_cron` every minute, create scheduled `system_config` and per-user `user_data` backups, and automatically enqueue `backup.run`, `backup.telegram`, and `backup.gdrive` jobs.
+- **Restic Cache & `$HOME` Environment under Systemd (`cmd/stako-agent/main.go`, `cmd/stako-agent/backup_archive.go`, `deploy/systemd/stako-agent.service`):**
+  - Injected fallback `HOME=/root`, `XDG_CACHE_HOME`, and `RESTIC_CACHE_DIR` in `ensureResticRepo` and added `Environment=HOME=/root` + `CacheDirectory=stako` to `stako-agent.service` to fix `neither $XDG_CACHE_HOME nor $HOME are defined` errors.
+  - Updated `backup.run` job completion in `internal/jobs/queue.go` and `internal/store/store_phase4.go` to accurately set backup status (`completed` or `failed`) instead of prematurely marking backups as `completed`.
+
 ## v0.6.0 (2026-12-28)
 
 ### Improvements
