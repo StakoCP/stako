@@ -78,6 +78,7 @@ func NewServer(cfg Config) *Server {
 			}
 		}
 		go s.startDockerMaintenanceLoop()
+		go s.startBackupSchedulerLoop()
 	}
 	return s
 }

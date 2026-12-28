@@ -68,7 +68,11 @@ func exportBackupArchive(logger *slog.Logger, args map[string]any, tmpPrefix, id
 	_ = gz.Close()
 	_ = outFile.Close()
 	if runErr != nil {
-		return nil, fmt.Errorf("restic dump failed: %v: %s", runErr, strings.TrimSpace(stderrBuf.String()))
+		errOut := strings.TrimSpace(stderrBuf.String())
+		if strings.Contains(errOut, "no snapshot found") {
+			return nil, fmt.Errorf("restic dump failed: no snapshot found for backup %s (the initial backup may have failed or not completed yet): %s", id, errOut)
+		}
+		return nil, fmt.Errorf("restic dump failed: %v: %s", runErr, errOut)
 	}
 
 	uploadPath := archivePath

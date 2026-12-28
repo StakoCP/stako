@@ -2737,6 +2737,19 @@ func ensureResticRepo(logger *slog.Logger, reqArgs map[string]any) ([]string, []
 		}
 	}
 	var extraEnv []string
+	if os.Getenv("HOME") == "" {
+		extraEnv = append(extraEnv, "HOME=/root")
+	}
+	if os.Getenv("RESTIC_CACHE_DIR") == "" && os.Getenv("XDG_CACHE_HOME") == "" {
+		cacheBase := "/var/cache/stako"
+		resticCache := filepath.Join(cacheBase, "restic")
+		if err := os.MkdirAll(resticCache, 0o750); err != nil {
+			cacheBase = filepath.Join(os.TempDir(), "stako-cache")
+			resticCache = filepath.Join(cacheBase, "restic")
+			_ = os.MkdirAll(resticCache, 0o750)
+		}
+		extraEnv = append(extraEnv, "XDG_CACHE_HOME="+cacheBase, "RESTIC_CACHE_DIR="+resticCache)
+	}
 	if rawEnv, ok := reqArgs["repo_env"].(map[string]any); ok {
 		for k, v := range rawEnv {
 			if vs, ok := v.(string); ok && k != "" && vs != "" {

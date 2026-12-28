@@ -385,6 +385,11 @@ func (s *Store) ListBackups(ctx context.Context, userID *string) ([]Backup, erro
 	return out, rows.Err()
 }
 
+func (s *Store) UpdateBackupStatus(ctx context.Context, id, status string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE backups SET status=? WHERE id=?`, status, id)
+	return err
+}
+
 func (s *Store) DeleteBackup(ctx context.Context, id string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM backups WHERE id=?`, id)
 	if err != nil {

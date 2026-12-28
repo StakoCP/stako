@@ -802,55 +802,17 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 	checksum := "sha256:" + crypto.SHA256Hex(id+req.Kind+req.Target)
 	bk := &store.Backup{
 		ID: id, UserID: uid, Kind: req.Kind, Target: req.Target,
-		Checksum: checksum, Status: "completed",
+		Checksum: checksum, Status: "running",
 	}
 	if err := s.store.CreateBackup(r.Context(), bk); err != nil {
 		handleStoreErr(w, err)
 		return
 	}
-	repoURL, repoEnv := s.buildResticArgs(r.Context(), bk.Target)
-	var jobID *string
-	if j, err := s.jobs.Enqueue(r.Context(), "backup.run", ac.User.ID, map[string]any{
-		"id": bk.ID, "kind": bk.Kind, "target": bk.Target, "username": username,
-		"repo_url": repoURL, "repo_env": repoEnv,
-	}); err == nil {
-		jobID = &j.ID
-	}
-	if cfg := s.loadBackupConfig(r.Context()); cfg.TelegramEnabled && cfg.TelegramBotTokenEnc != "" && cfg.TelegramChatID != "" {
-		botToken, err := s.enc.Decrypt(cfg.TelegramBotTokenEnc)
-		var encryptPass string
-		if cfg.TelegramEncryptPassEnc != "" {
-			encryptPass, _ = s.enc.Decrypt(cfg.TelegramEncryptPassEnc)
-		}
-		if err == nil && botToken != "" {
-			_, _ = s.jobs.Enqueue(r.Context(), "backup.telegram", ac.User.ID, map[string]any{
-				"id": bk.ID, "kind": bk.Kind, "target": bk.Target, "username": username,
-				"repo_url": repoURL, "repo_env": repoEnv,
-				"bot_token": botToken, "chat_id": cfg.TelegramChatID, "thread_id": cfg.TelegramThreadID,
-				"encrypt_password": encryptPass,
-			})
-		}
-	}
 	gdriveOwnerID := ac.User.ID
 	if uid != nil && *uid != "" {
 		gdriveOwnerID = *uid
 	}
-	if gcfg := s.loadGDriveBackupConfig(r.Context(), gdriveOwnerID); gcfg.Enabled && gcfg.ClientID != "" && gcfg.ClientSecretEnc != "" && gcfg.RefreshTokenEnc != "" {
-		clientSecret, csErr := s.enc.Decrypt(gcfg.ClientSecretEnc)
-		refreshToken, rtErr := s.enc.Decrypt(gcfg.RefreshTokenEnc)
-		var gdPass string
-		if gcfg.EncryptPassEnc != "" {
-			gdPass, _ = s.enc.Decrypt(gcfg.EncryptPassEnc)
-		}
-		if csErr == nil && rtErr == nil && clientSecret != "" && refreshToken != "" {
-			_, _ = s.jobs.Enqueue(r.Context(), "backup.gdrive", ac.User.ID, map[string]any{
-				"id": bk.ID, "kind": bk.Kind, "target": bk.Target, "username": username,
-				"repo_url": repoURL, "repo_env": repoEnv,
-				"client_id": gcfg.ClientID, "client_secret": clientSecret, "refresh_token": refreshToken,
-				"folder_id": gcfg.FolderID, "encrypt_password": gdPass,
-			})
-		}
-	}
+	jobID := s.enqueueBackupJobs(r.Context(), ac.User.ID, bk, username, gdriveOwnerID)
 	s.dispatchWebhookEvent("backup.created", map[string]any{"id": bk.ID, "kind": bk.Kind, "target": bk.Target})
 	s.audit(r, ac.User, "backup.create", "backup", bk.ID, "success", map[string]any{"kind": bk.Kind, "target": bk.Target})
 	WriteJSON(w, http.StatusCreated, map[string]any{"backup": bk, "job_id": jobID})

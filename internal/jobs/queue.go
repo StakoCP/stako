@@ -278,4 +278,13 @@ func (q *Queue) runOne(ctx context.Context, id string) {
 	}
 	j.Log = strings.Join(logs, "\n")
 	_ = q.store.UpdateJob(ctx, j)
+	if j.Type == "backup.run" && q.store != nil {
+		if bkID, _ := payload["id"].(string); bkID != "" {
+			bkStatus := "completed"
+			if j.Status != "succeeded" {
+				bkStatus = "failed"
+			}
+			_ = q.store.UpdateBackupStatus(ctx, bkID, bkStatus)
+		}
+	}
 }
