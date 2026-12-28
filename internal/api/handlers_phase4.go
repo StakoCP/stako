@@ -1240,10 +1240,12 @@ func (s *Server) handleSendBackupTelegram(w http.ResponseWriter, r *http.Request
 		encPass, _ = s.enc.Decrypt(cfg.TelegramEncryptPassEnc)
 	}
 	repoURL, repoEnv := s.buildResticArgs(r.Context(), bk.Target)
+	username := s.resolveBackupOwnerUsername(r.Context(), bk)
 	var jobID *string
 	if j, err := s.jobs.Enqueue(r.Context(), "backup.telegram", ac.User.ID, map[string]any{
 		"id":               bk.ID,
 		"kind":             bk.Kind,
+		"username":         username,
 		"bot_token":        token,
 		"chat_id":          cfg.TelegramChatID,
 		"thread_id":        cfg.TelegramThreadID,

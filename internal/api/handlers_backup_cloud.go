@@ -14,6 +14,7 @@ import (
 
 	"github.com/StakoCP/stako/internal/agentproto"
 	"github.com/StakoCP/stako/internal/crypto"
+	"github.com/StakoCP/stako/internal/store"
 )
 
 var googleOAuthTokenURL = "https://oauth2.googleapis.com/token"
@@ -200,11 +201,13 @@ func (s *Server) handleSendBackupGDrive(w http.ResponseWriter, r *http.Request) 
 	}
 
 	repoURL, repoEnv := s.buildResticArgs(r.Context(), bk.Target)
+	username := s.resolveBackupOwnerUsername(r.Context(), bk)
 	var jobID *string
 	if j, err := s.jobs.Enqueue(r.Context(), "backup.gdrive", ac.User.ID, map[string]any{
 		"id":               bk.ID,
 		"kind":             bk.Kind,
 		"target":           bk.Target,
+		"username":         username,
 		"repo_url":         repoURL,
 		"repo_env":         repoEnv,
 		"client_id":        cfg.ClientID,
@@ -217,6 +220,15 @@ func (s *Server) handleSendBackupGDrive(w http.ResponseWriter, r *http.Request) 
 	}
 	s.audit(r, ac.User, "backup.gdrive", "backup", bk.ID, "success", nil)
 	WriteJSON(w, http.StatusAccepted, map[string]any{"job_id": jobID})
+}
+
+func (s *Server) resolveBackupOwnerUsername(ctx context.Context, bk *store.Backup) string {
+	if bk != nil && bk.UserID != nil && *bk.UserID != "" {
+		if u, err := s.store.GetUserByID(ctx, *bk.UserID); err == nil && u.Username != "" {
+			return u.Username
+		}
+	}
+	return ""
 }
 
 func (s *Server) handleRcloneStatus(w http.ResponseWriter, r *http.Request) {

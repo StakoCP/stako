@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7.2 (2026-12-28)
+
+### Improvements
+- **Backup Archive Filename Includes Owner Username (`cmd/stako-agent/backup_archive.go`, `internal/api/handlers_backup_cloud.go`, `internal/api/handlers_phase4.go`):**
+  - Included the sanitized owner `username` in exported Google Drive and Telegram backup filenames (`stako-<username>-<kind>-<id>-<timestamp>.tar.gz`) and passed `username` when manually dispatching cloud backups.
+
 ## v0.7.1 (2026-12-28)
 
 ### Fixes

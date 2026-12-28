@@ -47,7 +47,15 @@ func exportBackupArchive(logger *slog.Logger, args map[string]any, tmpPrefix, id
 	if kind == "" {
 		kind = "backup"
 	}
-	baseName := fmt.Sprintf("stako-%s-%s-%s.tar.gz", kind, id, time.Now().UTC().Format("20060102-150405"))
+	rawUser, _ := args["username"].(string)
+	safeUser := sanitizeArchiveSegment(rawUser)
+	ts := time.Now().UTC().Format("20060102-150405")
+	var baseName string
+	if safeUser != "" {
+		baseName = fmt.Sprintf("stako-%s-%s-%s-%s.tar.gz", safeUser, kind, id, ts)
+	} else {
+		baseName = fmt.Sprintf("stako-%s-%s-%s.tar.gz", kind, id, ts)
+	}
 	archivePath := filepath.Join(tmpDir, baseName)
 
 	dumpArgs := append(resticArgs, "dump", "--tag", id, "latest", "/", "--archive", "tar")
@@ -113,4 +121,18 @@ func exportBackupArchive(logger *slog.Logger, args map[string]any, tmpPrefix, id
 		SizeBytes: st.Size(),
 		Encrypted: encrypted,
 	}, nil
+}
+
+func sanitizeArchiveSegment(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
