@@ -471,10 +471,24 @@ h2{margin:0 0 12px;font-size:18px;color:%s}p{margin:0 0 16px;font-size:14px;line
 a,button{display:inline-block;padding:8px 16px;border-radius:8px;background:#3b82f6;color:#fff;text-decoration:none;border:0;cursor:pointer;font-size:14px}</style>
 </head><body><div class="box"><h2>%s</h2><p>%s</p><button onclick="window.close()">Close</button></div>
 <script>
-if (window.opener) {
-  window.opener.postMessage({ type: 'stako-gdrive-oauth', ok: %s, message: %s }, window.location.origin);
-  if (%s) { setTimeout(function(){ window.close(); }, 1000); }
-}
+(function() {
+  var payload = { type: 'stako-gdrive-oauth', ok: %s, message: %s };
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      var bc = new BroadcastChannel('stako-gdrive-oauth');
+      bc.postMessage(payload);
+      bc.close();
+    }
+  } catch (e) {}
+  try {
+    if (window.opener) {
+      window.opener.postMessage(payload, window.location.origin);
+    }
+  } catch (e) {}
+  if (%s) {
+    setTimeout(function() { window.close(); }, 1000);
+  }
+})();
 </script></body></html>`,
 		map[bool]string{true: "#4ade80", false: "#f87171"}[ok],
 		map[bool]string{true: "Google Drive Connected", false: "Connection Failed"}[ok],

@@ -405,26 +405,52 @@
         window.location.href = res.auth_url;
         return;
       }
-      const onMsg = (ev: MessageEvent) => {
-        if (ev.origin !== window.location.origin) return;
-        if (!ev.data || ev.data.type !== 'stako-gdrive-oauth') return;
+      let handled = false;
+      let bc: BroadcastChannel | null = null;
+      const cleanup = () => {
         window.removeEventListener('message', onMsg);
+        if (bc) {
+          bc.close();
+          bc = null;
+        }
+        window.clearInterval(timer);
+      };
+      const handleOAuthResult = async (data: { type?: string; ok?: boolean; message?: string }) => {
+        if (!data || data.type !== 'stako-gdrive-oauth' || handled) return;
+        handled = true;
+        cleanup();
         gdConnecting = false;
-        if (ev.data.ok) {
+        if (data.ok) {
+          await loadGDriveConfig();
           gdHasRefreshToken = true;
           gdEnabled = true;
           gdRefreshToken = '';
-          toast.success(ev.data.message || i18n.t.backups.gdrive_connected);
+          toast.success(data.message || i18n.t.backups.gdrive_connected);
         } else {
-          toast.error(ev.data.message || i18n.t.common.errorGeneric);
+          toast.error(data.message || i18n.t.common.errorGeneric);
         }
       };
+      const onMsg = (ev: MessageEvent) => {
+        if (ev.origin !== window.location.origin) return;
+        void handleOAuthResult(ev.data);
+      };
       window.addEventListener('message', onMsg);
-      const timer = window.setInterval(() => {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('stako-gdrive-oauth');
+        bc.onmessage = (ev) => {
+          void handleOAuthResult(ev.data);
+        };
+      }
+      const timer = window.setInterval(async () => {
         if (popup.closed) {
-          window.clearInterval(timer);
-          window.removeEventListener('message', onMsg);
+          cleanup();
           gdConnecting = false;
+          if (!handled) {
+            await loadGDriveConfig();
+            if (gdHasRefreshToken) {
+              toast.success(i18n.t.backups.gdrive_connected);
+            }
+          }
         }
       }, 500);
     } catch (err) {
