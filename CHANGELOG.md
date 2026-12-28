@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.0 (2026-12-28)
+
+### Improvements
+- **Extended Session & Re-authentication Durations (`internal/api/server.go`, `internal/api/handlers_auth.go`):**
+  - Increased session idle timeout from `30m` to `8h` (`8 * time.Hour`) and absolute session lifetime from `12h` to `7d` (`7 * 24 * time.Hour`) so admins are not unexpectedly logged out while editing configurations.
+  - Increased step-up re-authentication window (`SetSessionReauth`) from `5m` to `15m`.
+
 ## v0.5.2 (2026-12-27)
 
 ### Fixes
