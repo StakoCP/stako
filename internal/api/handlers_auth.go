@@ -282,7 +282,7 @@ func (s *Server) handleReauth(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, http.StatusUnauthorized, "invalid-credentials", "Invalid 2FA code", "")
 		return
 	}
-	_ = s.store.SetSessionReauth(r.Context(), ac.Session.ID, time.Now().UTC().Add(5*time.Minute))
+	_ = s.store.SetSessionReauth(r.Context(), ac.Session.ID, time.Now().UTC().Add(15*time.Minute))
 	s.audit(r, ac.User, "auth.reauth", "session", ac.Session.ID, "success", nil)
 	w.WriteHeader(http.StatusNoContent)
 }

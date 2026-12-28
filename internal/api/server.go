@@ -62,8 +62,8 @@ func NewServer(cfg Config) *Server {
 		apiFloodLimiter: NewRateLimiter(300, time.Minute),
 		webFS:           cfg.WebFS,
 		insecureHTTP: cfg.InsecureHTTP,
-		idleTimeout:  30 * time.Minute,
-		absTimeout:   12 * time.Hour,
+		idleTimeout:     8 * time.Hour,
+		absTimeout:      7 * 24 * time.Hour,
 	}
 	if s.store != nil && s.jobs != nil {
 		s.jobs.RegisterHandler("docker.rebuild_bg", s.runBlueGreenRebuildJob)
