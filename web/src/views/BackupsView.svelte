@@ -85,6 +85,7 @@
   let gdLoading = $state(false);
   let gdSaving = $state(false);
   let gdTesting = $state(false);
+  let gdConnecting = $state(false);
   let sendingGDriveId = $state<string | null>(null);
   let gdEnabled = $state(false);
   let gdClientID = $state('');
@@ -373,6 +374,65 @@
     }
   }
 
+  function getGDriveRedirectURI(): string {
+    if (typeof window === 'undefined') return '';
+    return `${window.location.origin}/api/v1/backups/gdrive/oauth/callback`;
+  }
+
+  async function copyGDriveRedirectURI() {
+    try {
+      await navigator.clipboard.writeText(getGDriveRedirectURI());
+      toast.success(i18n.t.backups.gdrive_redirect_copied);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function connectGDriveOAuth() {
+    gdConnecting = true;
+    try {
+      const res = await api.post<{ auth_url: string }>('/backups/gdrive/oauth/start', {
+        client_id: gdClientID,
+        client_secret: gdClientSecret,
+        redirect_uri: getGDriveRedirectURI(),
+      });
+      if (gdClientSecret.trim() !== '') {
+        gdHasClientSecret = true;
+        gdClientSecret = '';
+      }
+      const popup = window.open(res.auth_url, 'stako-gdrive-oauth', 'width=540,height=660,menubar=no,toolbar=no');
+      if (!popup) {
+        window.location.href = res.auth_url;
+        return;
+      }
+      const onMsg = (ev: MessageEvent) => {
+        if (ev.origin !== window.location.origin) return;
+        if (!ev.data || ev.data.type !== 'stako-gdrive-oauth') return;
+        window.removeEventListener('message', onMsg);
+        gdConnecting = false;
+        if (ev.data.ok) {
+          gdHasRefreshToken = true;
+          gdEnabled = true;
+          gdRefreshToken = '';
+          toast.success(ev.data.message || i18n.t.backups.gdrive_connected);
+        } else {
+          toast.error(ev.data.message || i18n.t.common.errorGeneric);
+        }
+      };
+      window.addEventListener('message', onMsg);
+      const timer = window.setInterval(() => {
+        if (popup.closed) {
+          window.clearInterval(timer);
+          window.removeEventListener('message', onMsg);
+          gdConnecting = false;
+        }
+      }, 500);
+    } catch (err) {
+      gdConnecting = false;
+      toast.error(err instanceof ApiError ? err.detail || err.title : i18n.t.common.errorGeneric);
+    }
+  }
+
   async function loadRcloneStatus() {
     if (!isAdmin) return;
     try {
@@ -622,17 +682,37 @@
           </div>
         </div>
 
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label" for="bk-gd-refresh-token">{i18n.t.backups.gdrive_refresh_token}</label>
+        <div class="form-group">
+          <label class="form-label" for="bk-gd-redirect">{i18n.t.backups.gdrive_redirect_uri}</label>
+          <div style="display:flex;gap:8px;align-items:center;">
             <input
-              id="bk-gd-refresh-token"
-              type="password"
-              class="form-control"
-              bind:value={gdRefreshToken}
-              placeholder={gdHasRefreshToken ? '•••••••• (set)' : '1//0g...'}
+              id="bk-gd-redirect"
+              type="text"
+              class="form-control mono"
+              readonly
+              value={getGDriveRedirectURI()}
             />
+            <button type="button" class="btn btn-secondary" onclick={copyGDriveRedirectURI}>
+              {i18n.t.common.copy}
+            </button>
           </div>
+        </div>
+
+        <div class="form-group" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+          <button
+            type="button"
+            class="btn btn-primary"
+            onclick={connectGDriveOAuth}
+            disabled={gdConnecting || !gdClientID || (!gdClientSecret && !gdHasClientSecret)}
+          >
+            {gdConnecting ? i18n.t.backups.gdrive_connecting : i18n.t.backups.gdrive_connect}
+          </button>
+          <span class="badge {gdHasRefreshToken ? 'badge-success' : 'badge-muted'}">
+            {gdHasRefreshToken ? i18n.t.backups.gdrive_connected : i18n.t.backups.gdrive_not_connected}
+          </span>
+        </div>
+
+        <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="bk-gd-folder-id">{i18n.t.backups.gdrive_folder_id}</label>
             <input
@@ -643,18 +723,31 @@
               placeholder="1AbCdEfGhIjKlMnOpQrStUvWxYz"
             />
           </div>
+          <div class="form-group">
+            <label class="form-label" for="bk-gd-pass">{i18n.t.backups.gdrive_encrypt_pass}</label>
+            <input
+              id="bk-gd-pass"
+              type="password"
+              class="form-control"
+              bind:value={gdEncryptPass}
+              placeholder={gdHasEncryptPass ? '•••••••• (set)' : 'Optional AES-256 passphrase'}
+            />
+          </div>
         </div>
 
-        <div class="form-group">
-          <label class="form-label" for="bk-gd-pass">{i18n.t.backups.gdrive_encrypt_pass}</label>
-          <input
-            id="bk-gd-pass"
-            type="password"
-            class="form-control"
-            bind:value={gdEncryptPass}
-            placeholder={gdHasEncryptPass ? '•••••••• (set)' : 'Optional AES-256 passphrase'}
-          />
-        </div>
+        <details class="form-group" style="margin-bottom:16px;">
+          <summary class="form-hint" style="cursor:pointer;">{i18n.t.backups.gdrive_manual_token}</summary>
+          <div style="margin-top:8px;">
+            <label class="form-label" for="bk-gd-refresh-token">{i18n.t.backups.gdrive_refresh_token}</label>
+            <input
+              id="bk-gd-refresh-token"
+              type="password"
+              class="form-control"
+              bind:value={gdRefreshToken}
+              placeholder={gdHasRefreshToken ? '•••••••• (set)' : '1//0g...'}
+            />
+          </div>
+        </details>
 
         <div class="btn-group">
           <button type="submit" class="btn btn-primary" disabled={gdSaving}>

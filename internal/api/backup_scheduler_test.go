@@ -2,8 +2,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -90,5 +94,66 @@ func TestCheckAndRunScheduledBackups(t *testing.T) {
 	bks, _ = st.ListBackups(ctx, nil)
 	if len(bks) != 1 {
 		t.Fatalf("expected deduplicated 1 backup in same minute, got %d", len(bks))
+	}
+}
+
+func TestGDriveOAuthStartAndCallback(t *testing.T) {
+	_, _, h := setupTestServer(t)
+	rec := doReq(t, h, "POST", "/api/v1/auth/login", map[string]string{
+		"username": "admin", "password": "Admin-Strong-Password-123",
+	}, nil, "")
+	if rec.Code != 200 {
+		t.Fatalf("login = %d", rec.Code)
+	}
+	cookies := rec.Result().Cookies()
+	var loginResp struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &loginResp)
+	csrf := loginResp.CSRFToken
+
+	// Start OAuth flow with client_id and client_secret
+	rec = doReq(t, h, "POST", "/api/v1/backups/gdrive/oauth/start", map[string]any{
+		"client_id":     "gd-client-123",
+		"client_secret": "gd-secret-456",
+		"redirect_uri":  "https://panel.example.com/api/v1/backups/gdrive/oauth/callback",
+	}, cookies, csrf)
+	if rec.Code != 200 {
+		t.Fatalf("oauth start = %d: %s", rec.Code, rec.Body.String())
+	}
+	var startResp struct {
+		AuthURL     string `json:"auth_url"`
+		RedirectURI string `json:"redirect_uri"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &startResp)
+	parsed, err := url.Parse(startResp.AuthURL)
+	if err != nil {
+		t.Fatalf("parse auth_url: %v", err)
+	}
+	state := parsed.Query().Get("state")
+	if state == "" || parsed.Query().Get("access_type") != "offline" {
+		t.Fatalf("unexpected auth_url: %s", startResp.AuthURL)
+	}
+
+	// Mock Google OAuth token endpoint
+	mockGoogle := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"ya29.test","refresh_token":"1//0g-mock-refresh-token"}`))
+	}))
+	defer mockGoogle.Close()
+	origURL := googleOAuthTokenURL
+	googleOAuthTokenURL = mockGoogle.URL
+	defer func() { googleOAuthTokenURL = origURL }()
+
+	// Hit callback as Google redirect
+	rec = doReq(t, h, "GET", "/api/v1/backups/gdrive/oauth/callback?code=authcode123&state="+url.QueryEscape(state), nil, nil, "")
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte("Google Drive Connected")) {
+		t.Fatalf("oauth callback = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Verify config now has refresh_token and is enabled
+	rec = doReq(t, h, "GET", "/api/v1/backups/gdrive/config", nil, cookies, "")
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"has_refresh_token":true`)) || !bytes.Contains(rec.Body.Bytes(), []byte(`"enabled":true`)) {
+		t.Fatalf("get gdrive config after oauth = %d: %s", rec.Code, rec.Body.String())
 	}
 }

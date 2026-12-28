@@ -272,6 +272,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/backups/gdrive/config", s.requireAuth(s.handleGetGDriveBackupConfig))
 	mux.HandleFunc("PUT /api/v1/backups/gdrive/config", s.requireAuth(s.handleSetGDriveBackupConfig))
 	mux.HandleFunc("POST /api/v1/backups/gdrive/test", s.requireAuth(s.handleTestGDriveBackup))
+	mux.HandleFunc("POST /api/v1/backups/gdrive/oauth/start", s.requireAuth(s.handleGDriveOAuthStart))
+	mux.HandleFunc("GET /api/v1/backups/gdrive/oauth/callback", s.handleGDriveOAuthCallback)
 	mux.HandleFunc("GET /api/v1/backups/rclone/status", s.requireAuth(s.handleRcloneStatus))
 	mux.HandleFunc("POST /api/v1/backups/rclone/install", s.requireAuth(s.handleRcloneInstall))
 	mux.HandleFunc("POST /api/v1/backups/telegram/test", s.requireAuth(s.handleTestBackupTelegram))
