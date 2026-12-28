@@ -249,6 +249,22 @@ func (q *Queue) runOne(ctx context.Context, id string) {
 		return
 	}
 
+	if (j.Type == "backup.gdrive" || j.Type == "backup.telegram") && q.store != nil {
+		if bkID, _ := payload["id"].(string); bkID != "" {
+			if bk, err := q.store.GetBackup(ctx, bkID); err == nil && bk.Status == "failed" {
+				errMsg := "initial backup.run failed; skipping cloud upload"
+				logf("error: %s", errMsg)
+				fin := time.Now().UTC()
+				j.Status = "failed"
+				j.Error = &errMsg
+				j.Log = strings.Join(logs, "\n")
+				j.FinishedAt = &fin
+				_ = q.store.UpdateJob(ctx, j)
+				return
+			}
+		}
+	}
+
 	logf("dispatching %s to stako-agent", cmd)
 	resp, callErr := q.agent.Call(ctx, cmd, payload)
 	fin := time.Now().UTC()

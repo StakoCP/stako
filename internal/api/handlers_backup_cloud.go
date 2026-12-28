@@ -166,6 +166,10 @@ func (s *Server) handleSendBackupGDrive(w http.ResponseWriter, r *http.Request) 
 		WriteProblem(w, http.StatusForbidden, "forbidden", "Forbidden", "")
 		return
 	}
+	if bk.Status == "failed" {
+		WriteProblem(w, http.StatusUnprocessableEntity, "validation", "Backup failed; no snapshot available to upload", "")
+		return
+	}
 
 	cfg := s.loadGDriveBackupConfig(r.Context(), ac.User.ID)
 	if cfg.ClientID == "" || cfg.ClientSecretEnc == "" || cfg.RefreshTokenEnc == "" {
