@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.2 (2026-12-28)
+
+### Fixes
+- **Cloud Backup Upload Guard (`internal/api/handlers_backup_cloud.go`, `internal/jobs/queue.go`):**
+  - Rejected manual Google Drive upload (`POST /api/v1/backups/{id}/gdrive`) with `422` when the backup status is `failed`.
+  - Automatically skipped `backup.gdrive` and `backup.telegram` jobs when the initial `backup.run` job failed, preventing misleading `no snapshot found` errors.
+
 ## v0.6.1 (2026-12-28)
 
 ### Fixes
