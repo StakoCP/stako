@@ -134,7 +134,7 @@ func (s *Store) ListContainers(ctx context.Context, userID, resellerID *string, 
 		return nil, 0, err
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT c.id, c.user_id, c.domain_id, c.name, c.image, c.repo_url, c.repo_branch, c.dockerfile, c.local_path, c.ports, c.volumes, c.cpu_limit, c.memory_mb, c.status, c.created_at `+join+` ORDER BY c.created_at DESC LIMIT ? OFFSET ?`,
+		`SELECT c.id, c.user_id, c.domain_id, c.name, c.image, c.repo_url, c.repo_branch, c.dockerfile, c.local_path, c.ports, c.volumes, c.env_enc, c.cpu_limit, c.memory_mb, c.status, c.created_at `+join+` ORDER BY c.created_at DESC LIMIT ? OFFSET ?`,
 		append(args, limit, offset)...,
 	)
 	if err != nil {
@@ -146,7 +146,7 @@ func (s *Store) ListContainers(ctx context.Context, userID, resellerID *string, 
 		var c Container
 		var domainID sql.NullString
 		var pJSON, vJSON, createdAt string
-		if err := rows.Scan(&c.ID, &c.UserID, &domainID, &c.Name, &c.Image, &c.RepoURL, &c.RepoBranch, &c.Dockerfile, &c.LocalPath, &pJSON, &vJSON, &c.CPULimit, &c.MemoryMB, &c.Status, &createdAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.UserID, &domainID, &c.Name, &c.Image, &c.RepoURL, &c.RepoBranch, &c.Dockerfile, &c.LocalPath, &pJSON, &vJSON, &c.EnvEnc, &c.CPULimit, &c.MemoryMB, &c.Status, &createdAt); err != nil {
 			return nil, 0, err
 		}
 		if domainID.Valid {

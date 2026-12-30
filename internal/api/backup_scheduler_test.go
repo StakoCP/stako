@@ -157,3 +157,63 @@ func TestGDriveOAuthStartAndCallback(t *testing.T) {
 		t.Fatalf("get gdrive config after oauth = %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestContainerEnvRoundTrip(t *testing.T) {
+	_, _, h := setupTestServer(t)
+	rec := doReq(t, h, "POST", "/api/v1/auth/login", map[string]string{
+		"username": "admin", "password": "Admin-Strong-Password-123",
+	}, nil, "")
+	if rec.Code != 200 {
+		t.Fatalf("login = %d", rec.Code)
+	}
+	cookies := rec.Result().Cookies()
+	var loginResp struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &loginResp)
+	csrf := loginResp.CSRFToken
+
+	longDBURL := "postgresql://adservers_toko:5QPym&m_cpExtraLongSecret12345@host.docker.internal:5432/adservers_toko?sslmode=disable&connect_timeout=10"
+	rec = doReq(t, h, "POST", "/api/v1/docker/containers", map[string]any{
+		"name":      "tokoapp-env-test",
+		"image":     "nginx:alpine",
+		"memory_mb": 256,
+		"env": map[string]string{
+			"DATABASE_URL": longDBURL,
+		},
+	}, cookies, csrf)
+	if rec.Code != 201 {
+		t.Fatalf("create container = %d: %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Container struct {
+			ID string `json:"id"`
+		} `json:"container"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+
+	// List containers must include decrypted env intact
+	rec = doReq(t, h, "GET", "/api/v1/docker/containers", nil, cookies, "")
+	if rec.Code != 200 {
+		t.Fatalf("list containers = %d: %s", rec.Code, rec.Body.String())
+	}
+	var listed struct {
+		Items []struct {
+			ID  string            `json:"id"`
+			Env map[string]string `json:"env"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listed)
+	found := false
+	for _, it := range listed.Items {
+		if it.ID == created.Container.ID {
+			found = true
+			if it.Env["DATABASE_URL"] != longDBURL {
+				t.Fatalf("listed DATABASE_URL = %q, want %q", it.Env["DATABASE_URL"], longDBURL)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("created container %s not found in list", created.Container.ID)
+	}
+}
