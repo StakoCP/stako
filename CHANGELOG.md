@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.4 (2026-12-31)
+
+### Improvements
+- **URL-Safe Database Password Generator & Connection URL Auto-Encoding (`web/src/views/DatabasesView.svelte`, `web/src/views/DockerView.svelte`):**
+  - Updated `generatePassword()` in `DatabasesView.svelte` to use a URL-safe and `.env`-safe symbol set (`!*-_.~`), excluding `@`, `#`, `$`, `%`, `^`, and `&` while still guaranteeing upper/lower/digit/symbol complexity.
+  - Added `normalizeConnectionURLPassword()` in `DockerView.svelte` so database/cache/broker connection URLs (`postgresql://`, `mysql://`, `redis://`, `mongodb://`, `amqp://`, etc.) automatically URL-encode reserved password characters on save without double-encoding.
+
 ## v0.8.3 (2026-12-31)
 
 ### Improvements

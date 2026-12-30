@@ -257,14 +257,28 @@
   }
 
   function generatePassword() {
-    const charset = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*-_';
+    // URL-safe & .env-safe charset (avoids @, #, $, %, ^, & which break DSN URLs or .env comments)
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lower = 'abcdefghijkmnopqrstuvwxyz';
+    const digits = '23456789';
+    const symbols = '!*-_.~';
+    const all = upper + lower + digits + symbols;
     const bytes = new Uint32Array(20);
     crypto.getRandomValues(bytes);
-    let out = '';
-    for (let i = 0; i < bytes.length; i++) {
-      out += charset[bytes[i] % charset.length];
+    const chars: string[] = [
+      upper[bytes[0] % upper.length],
+      lower[bytes[1] % lower.length],
+      digits[bytes[2] % digits.length],
+      symbols[bytes[3] % symbols.length],
+    ];
+    for (let i = 4; i < bytes.length; i++) {
+      chars.push(all[bytes[i] % all.length]);
     }
-    fDbPassword = out;
+    for (let i = chars.length - 1; i > 0; i--) {
+      const j = bytes[i] % (i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    fDbPassword = chars.join('');
     showPassword = true;
   }
 

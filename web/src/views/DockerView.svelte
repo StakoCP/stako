@@ -515,11 +515,24 @@ RABBITMQ_URL="amqp://app_mq:mq_password@host.docker.internal:5672/app"`;
     eEnvEntries = eEnvEntries.filter((_, i) => i !== idx);
   }
 
+  function normalizeConnectionURLPassword(val: string): string {
+    const m = val.match(
+      /^((?:postgres|postgresql|mysql|mariadb|redis|rediss|mongodb|mongodb\+srv|amqp|amqps):\/\/)([^/:@]+):(.+)@([^/@?#]+(?:[/?#].*)?)$/i
+    );
+    if (!m) return val;
+    const [, scheme, user, rawPass, hostRest] = m;
+    // Encode reserved URL characters in password without double-encoding existing %XX sequences.
+    const encodedPass = rawPass.replace(/%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9\-_.~%!$&'()*+,;=]/g, (ch) =>
+      ch === '%' ? '%25' : encodeURIComponent(ch)
+    ).replace(/[!$&'()*+,;=:@/?#]/g, (ch) => encodeURIComponent(ch));
+    return `${scheme}${user}:${encodedPass}@${hostRest}`;
+  }
+
   function buildEnvMap(entries: EnvEntry[] = cEnvEntries): Record<string, string> {
     const out: Record<string, string> = {};
     for (const entry of entries) {
       const k = entry.key.trim();
-      if (k) out[k] = entry.value;
+      if (k) out[k] = normalizeConnectionURLPassword(entry.value);
     }
     return out;
   }
