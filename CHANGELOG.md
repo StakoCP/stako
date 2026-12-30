@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.1 (2026-12-31)
+
+### Fixes
+- **Docker Container List Missing Encrypted Env (`internal/store/store_phase3.go`):**
+  - Selected `c.env_enc` in `ListContainers` so container `env` variables are properly returned by `GET /api/v1/docker/containers` and pre-populated when opening the Edit Container modal.
+
 ## v0.8.0 (2026-12-31)
 
 ### Improvements
