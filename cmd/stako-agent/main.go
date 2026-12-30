@@ -2399,6 +2399,7 @@ logfile /var/log/redis/redis-server-%s.log
 		restoreFileOwnership(p, own)
 		if svc == "postgresql" || filepath.Base(p) == "postgresql.conf" {
 			chownPostgresIfPresent(p)
+			ensurePostgresDockerHBA(p, content)
 		}
 		if testCmd != "" {
 			parts := strings.Fields(testCmd)

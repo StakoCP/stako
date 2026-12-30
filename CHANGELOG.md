@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.3 (2026-12-31)
+
+### Improvements
+- **Automatic Docker Bridge `pg_hba.conf` Rule (`cmd/stako-agent/sysconfig_pg.go`, `cmd/stako-agent/main.go`):**
+  - Automatically appended `host all all 172.16.0.0/12 scram-sha-256 # stako-docker-bridge` to `pg_hba.conf` (preserving `0640` and `postgres:postgres` ownership) when saving `postgresql.conf` with a non-localhost `listen_addresses` (such as `'*'`).
+
 ## v0.8.2 (2026-12-31)
 
 ### Fixes

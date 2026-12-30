@@ -2,6 +2,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -67,5 +69,29 @@ func TestEnsureServiceClusterDirectives_RedisAndMySQL(t *testing.T) {
 		if !strings.Contains(mysqlOut, want) {
 			t.Errorf("expected %q in mysql output:\n%s", want, mysqlOut)
 		}
+	}
+}
+
+func TestEnsurePostgresDockerHBA(t *testing.T) {
+	dir := t.TempDir()
+	pgConf := filepath.Join(dir, "postgresql.conf")
+	hbaPath := filepath.Join(dir, "pg_hba.conf")
+	if err := os.WriteFile(hbaPath, []byte("local all all peer\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	// localhost should not add Docker bridge entry
+	ensurePostgresDockerHBA(pgConf, "listen_addresses = 'localhost'\n")
+	b, _ := os.ReadFile(hbaPath)
+	if strings.Contains(string(b), "172.16.0.0/12") {
+		t.Fatalf("did not expect docker bridge entry for localhost")
+	}
+
+	// '*' should add 172.16.0.0/12 once
+	ensurePostgresDockerHBA(pgConf, "listen_addresses = '*'\n")
+	ensurePostgresDockerHBA(pgConf, "listen_addresses = '*'\n")
+	b, _ = os.ReadFile(hbaPath)
+	if count := strings.Count(string(b), "172.16.0.0/12"); count != 1 {
+		t.Fatalf("expected 1 docker bridge entry, got %d:\n%s", count, string(b))
 	}
 }

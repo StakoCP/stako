@@ -271,3 +271,33 @@ func chownPostgresIfPresent(p string) {
 		_ = os.Chown(p, uid, gid)
 	}
 }
+
+// ensurePostgresDockerHBA adds a scram-sha-256 rule for Docker bridge subnets
+// (172.16.0.0/12) to pg_hba.conf when postgresql.conf has a non-localhost
+// listen_addresses (such as '*').
+func ensurePostgresDockerHBA(pgConfPath, pgConfContent string) {
+	dirs := parsePGDirectives(pgConfContent)
+	listen := strings.Trim(strings.TrimSpace(dirs["listen_addresses"]), "'\"")
+	if listen == "" || listen == "localhost" || listen == "127.0.0.1" {
+		return
+	}
+	hbaPath := filepath.Join(filepath.Dir(pgConfPath), "pg_hba.conf")
+	b, err := os.ReadFile(hbaPath)
+	if err != nil {
+		return
+	}
+	const marker = "# stako-docker-bridge"
+	content := string(b)
+	if strings.Contains(content, marker) {
+		return
+	}
+	own := captureFileOwnership(hbaPath)
+	if len(content) > 0 && !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	content += fmt.Sprintf("host all all 172.16.0.0/12 scram-sha-256 %s\n", marker)
+	if err := os.WriteFile(hbaPath, []byte(content), 0o640); err == nil {
+		restoreFileOwnership(hbaPath, own)
+		chownPostgresIfPresent(hbaPath)
+	}
+}
