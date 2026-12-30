@@ -2353,11 +2353,13 @@ logfile /var/log/redis/redis-server-%s.log
 		return listMigrationBundles(resp, dryRun)
 
 	case agentproto.CmdSysConfigRead:
+		svc, _ := req.Args["service"].(string)
 		p, _ := req.Args["path"].(string)
 		if dryRun {
 			resp.OK = true
 			return resp
 		}
+		p = resolveSysConfigPath(svc, p)
 		b, err := os.ReadFile(p)
 		if err != nil {
 			resp.Error = err.Error()
@@ -2368,6 +2370,7 @@ logfile /var/log/redis/redis-server-%s.log
 		return resp
 
 	case agentproto.CmdSysConfigApply:
+		svc, _ := req.Args["service"].(string)
 		p, _ := req.Args["path"].(string)
 		content, _ := req.Args["content"].(string)
 		testCmd, _ := req.Args["test_cmd"].(string)
@@ -2378,30 +2381,52 @@ logfile /var/log/redis/redis-server-%s.log
 			resp.Output = "[dry-run] validated (" + testCmd + ") and reloaded " + reloadSvc
 			return resp
 		}
+		p = resolveSysConfigPath(svc, p)
+		own := captureFileOwnership(p)
 		bakPath := p + ".stako.bak"
+		var origContent string
+		hasOrig := false
 		if orig, err := os.ReadFile(p); err == nil {
+			origContent = string(orig)
+			hasOrig = true
 			_ = os.WriteFile(bakPath, orig, 0o600)
 		}
+		content = ensureServiceClusterDirectives(svc, p, content, origContent)
 		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
 			resp.Error = err.Error()
 			return resp
+		}
+		restoreFileOwnership(p, own)
+		if svc == "postgresql" || filepath.Base(p) == "postgresql.conf" {
+			chownPostgresIfPresent(p)
 		}
 		if testCmd != "" {
 			parts := strings.Fields(testCmd)
 			testResp := runExec(resp, false, logger, parts[0], parts[1:]...)
 			if !testResp.OK {
 				// Automatic rollback on validation failure
-				if bak, err := os.ReadFile(bakPath); err == nil {
-					_ = os.WriteFile(p, bak, 0o644)
+				if hasOrig {
+					_ = os.WriteFile(p, []byte(origContent), 0o644)
+					restoreFileOwnership(p, own)
 				}
 				return testResp
 			}
 		}
 		if reloadSvc != "" {
+			var reloadResp agentproto.Response
 			if reloadSvc == "mariadb" || reloadSvc == "postgresql" || reloadSvc == "redis-server" {
-				return runExec(resp, false, logger, "systemctl", "restart", reloadSvc)
+				reloadResp = runExec(resp, false, logger, "systemctl", "restart", reloadSvc)
+			} else {
+				reloadResp = runExec(resp, false, logger, "systemctl", "reload-or-restart", reloadSvc)
 			}
-			return runExec(resp, false, logger, "systemctl", "reload-or-restart", reloadSvc)
+			if !reloadResp.OK && hasOrig {
+				_ = os.WriteFile(p, []byte(origContent), 0o644)
+				restoreFileOwnership(p, own)
+				if svc == "postgresql" || filepath.Base(p) == "postgresql.conf" {
+					chownPostgresIfPresent(p)
+				}
+			}
+			return reloadResp
 		}
 		resp.OK = true
 		return resp

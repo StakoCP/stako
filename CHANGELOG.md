@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.2 (2026-12-31)
+
+### Fixes
+- **System Service Config Path Resolution, Directive & Ownership Preservation (`cmd/stako-agent/sysconfig_pg.go`, `cmd/stako-agent/file_owner_unix.go`, `cmd/stako-agent/main.go`):**
+  - Dynamically resolved installed config paths across PostgreSQL (`/etc/postgresql/*/main/postgresql.conf`), MariaDB/MySQL, and PHP-FPM (`/etc/php/*/fpm/php.ini`) when reading and applying system configs.
+  - Preserved critical OS/cluster runtime directives (`data_directory`/`hba_file`/`unix_socket_directories` for PostgreSQL, `pid-file`/`socket`/`datadir` for MariaDB/MySQL, `supervised`/`pidfile`/`dir` for Redis, `include-dir` for PowerDNS) when saving presets or custom configs.
+  - Preserved original file permissions and UID/GID ownership on write and added automatic rollback if `systemctl restart` / `reload-or-restart` fails.
+
 ## v0.8.1 (2026-12-31)
 
 ### Fixes
