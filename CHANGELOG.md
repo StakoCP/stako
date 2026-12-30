@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.0 (2026-12-31)
+
+### Improvements
+- **Docker Container Environment Variables Editor (`internal/store/models.go`, `internal/api/handlers_phase3.go`, `web/src/views/DockerView.svelte`):**
+  - Decrypted and returned container `env` in `GET /api/v1/docker/containers` (for non-`readonly` roles) and `PATCH /api/v1/docker/containers/{id}`.
+  - Added the Environment Variables key/value editor to the Edit Container modal in `DockerView.svelte` so existing env vars can be viewed, added, edited, and removed.
+
 ## v0.7.2 (2026-12-28)
 
 ### Improvements

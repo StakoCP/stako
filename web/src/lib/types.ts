@@ -383,6 +383,7 @@ export interface Container {
   dockerfile?: string;
   ports: string[];
   volumes: string[];
+  env?: Record<string, string>;
   cpu_limit: string;
   memory_mb: number;
   status: ContainerStatus;

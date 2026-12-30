@@ -57,6 +57,13 @@ func (s *Server) handleListContainers(w http.ResponseWriter, r *http.Request) {
 		handleStoreErr(w, err)
 		return
 	}
+	if ac.User.Role != "readonly" {
+		for i := range items {
+			if items[i].EnvEnc != "" {
+				items[i].Env, _ = s.decryptEnvMap(items[i].EnvEnc)
+			}
+		}
+	}
 	WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }
 
@@ -558,6 +565,7 @@ func (s *Server) handleUpdateContainer(w http.ResponseWriter, r *http.Request) {
 	}
 	c.Ports = ports
 	c.Volumes = volumes
+	c.Env = envMap
 	c.CPULimit = cpuLimit
 	c.MemoryMB = memoryMB
 

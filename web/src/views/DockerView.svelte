@@ -116,6 +116,7 @@ RABBITMQ_URL="amqp://app_mq:mq_password@host.docker.internal:5672/app"`;
   // Edit container modal
   let editTarget = $state<Container | null>(null);
   let eVolumes = $state<VolumeEntry[]>([]);
+  let eEnvEntries = $state<EnvEntry[]>([]);
   let ePorts = $state('');
   let eCpuLimit = $state('');
   let eMemoryMb = $state(512);
@@ -506,9 +507,17 @@ RABBITMQ_URL="amqp://app_mq:mq_password@host.docker.internal:5672/app"`;
     eVolumes = eVolumes.filter((_, i) => i !== idx);
   }
 
-  function buildEnvMap(): Record<string, string> {
+  function addEditEnvRow() {
+    eEnvEntries = [...eEnvEntries, { key: '', value: '' }];
+  }
+
+  function removeEditEnvRow(idx: number) {
+    eEnvEntries = eEnvEntries.filter((_, i) => i !== idx);
+  }
+
+  function buildEnvMap(entries: EnvEntry[] = cEnvEntries): Record<string, string> {
     const out: Record<string, string> = {};
-    for (const entry of cEnvEntries) {
+    for (const entry of entries) {
       const k = entry.key.trim();
       if (k) out[k] = entry.value;
     }
@@ -619,6 +628,7 @@ RABBITMQ_URL="amqp://app_mq:mq_password@host.docker.internal:5672/app"`;
   function openEditContainer(c: Container) {
     editTarget = c;
     eVolumes = (c.volumes ?? []).map(parseVolumeEntry);
+    eEnvEntries = Object.entries(c.env ?? {}).map(([key, value]) => ({ key, value }));
     ePorts = (c.ports ?? []).join(', ');
     eCpuLimit = c.cpu_limit || '';
     eMemoryMb = c.memory_mb || 512;
@@ -634,6 +644,7 @@ RABBITMQ_URL="amqp://app_mq:mq_password@host.docker.internal:5672/app"`;
     try {
       const body: Record<string, unknown> = {
         volumes: serializeVolumeEntries(eVolumes),
+        env: buildEnvMap(eEnvEntries),
         ports: parsePortsInput(ePorts),
         memory_mb: Number(eMemoryMb) || 512,
         redeploy: eRedeploy,
@@ -1764,6 +1775,34 @@ RABBITMQ_URL="amqp://app_mq:mq_password@host.docker.internal:5672/app"`;
           required
         />
       </div>
+    </div>
+
+    <div class="form-group">
+      <div class="env-header">
+        <span class="form-label">{i18n.t.docker.envVars}</span>
+        <button type="button" class="btn btn-sm" onclick={addEditEnvRow}>
+          + {i18n.t.docker.addEnv}
+        </button>
+      </div>
+      {#each eEnvEntries as entry, idx (idx)}
+        <div class="env-row">
+          <input
+            type="text"
+            class="form-control mono"
+            placeholder={i18n.t.docker.envKey}
+            bind:value={entry.key}
+          />
+          <input
+            type="text"
+            class="form-control mono"
+            placeholder={i18n.t.docker.envValue}
+            bind:value={entry.value}
+          />
+          <button type="button" class="btn btn-sm btn-danger" onclick={() => removeEditEnvRow(idx)}>
+            ×
+          </button>
+        </div>
+      {/each}
     </div>
 
     <div class="checkbox-group">
